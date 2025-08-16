@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WhatsApp Automation – Flutebyte Tech.</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+  <div class="container">
+    <div class="header">
+      <p class="sub-animate" style="text-align: center;">
+        <a href="https://flutebyte.com" target="_blank">
+    <img src="flutebyte logo.png" alt="Flutebyte Logo" style="height: 50px;">
+        </a>
+    <br>
+      </p>
+      <h1 class="animate-text">WhatsApp Automation</h1>
+      <label class="theme-toggle">
+        <input type="checkbox" id="themeSwitch" aria-label="Toggle dark mode">
+        <span>Dark Mode</span>
+      </label>
+    </div>
+
+    <button id="toggleCleaner" class="toggle-button">🧹 Data Cleaner</button>
+
+      <div id="dataCleanerSection" class="cleaner-section" style="display:none;">
+        <h2>🧹 Data Cleaner</h2>
+        <button id="cleanSelect">Select File</button>
+        <div class="path" id="cleanFilePath"></div>
+
+        <label>Whitelist Keywords (comma separated)</label>
+        <input type="text" id="whitelist" placeholder="e.g. plumbing, bakery">
+
+        <label>Blacklist Keywords (comma separated)</label>
+        <input type="text" id="blacklist" placeholder="e.g. lighting, decor">
+
+        <label class="icon-label"><input type="checkbox" id="prioritizeWhitelist" checked> Prioritize Whitelist</label>
+
+        <div class="button-section">
+          <button id="cleanButton">Clean Data</button>
+          <button id="loadCleaned" disabled>Load Cleaned Data</button>
+        </div>
+
+        <pre id="cleanSummary"></pre>
+      </div>
+    <div class="form-section">
+      <label>🌍 Country Code</label>
+      <input type="text" id="countryCode" value="91" placeholder="Country Code">
+
+      <div id="dropZone" class="drop-zone" aria-label="Drop files here" role="button" tabindex="0">
+        Drag & Drop Excel/CSV, PDF, or Media here
+      </div>
+
+      <label>📂 Select File (Excel or CSV) (Required)</label>
+      <button id="selectExcel">Select File</button>
+      <div class="path" id="excelPath"></div>
+
+        <div class="file-row">
+          <div class="file-item">
+            <label>📄 Select PDF File (Optional)</label>
+            <button id="selectPDF">Select PDF</button>
+            <div class="path" id="pdfPath"></div>
+          </div>
+          <div class="file-item">
+            <label>🎬 Select Media File (Image/Video, Optional)</label>
+            <button id="selectMedia">Select Media</button>
+            <div class="path" id="mediaPath"></div>
+          </div>
+        </div>
+
+        <div class="template-row">
+          <label>Templates</label>
+          <div class="template-controls">
+            <select id="templateSelect"></select>
+            <button id="reloadTemplates" type="button">Reload</button>
+          </div>
+        </div>
+
+        <div class="row items-center gap-2" style="margin-top:8px">
+          <input id="templateName" type="text" placeholder="Template name" style="min-width:280px" />
+          <button id="saveTemplateNew" type="button">Save as New</button>
+          <button id="saveTemplateUpdate" type="button" disabled>Update Selected</button>
+          <button id="deleteTemplate" type="button" disabled>Delete</button>
+        </div>
+
+      <label>💬 Message to Send (Optional)</label>
+      <textarea id="message" rows="6" placeholder="Enter your message..."></textarea>
+
+      <label>⏱ Delay Range (Seconds)</label>
+      <div class="delay-section">
+        <input type="number" id="minDelay" value="5" placeholder="Min"> to
+        <input type="number" id="maxDelay" value="10" placeholder="Max">
+      </div>
+
+      <label>🚦 Send Limit (successful sends)</label>
+      <input type="number" id="sendLimit" value="100" min="1" placeholder="e.g., 100">
+
+      <label class="icon-label"><input type="checkbox" id="previewMode"> Preview Mode</label>
+      <label class="icon-label"><input type="checkbox" id="checkOnlyMode"> WhatsApp Availability Check Only</label>
+
+      <div class="button-section">
+        <button id="startButton" disabled>Start Automation</button>
+        <button id="stopButton" disabled>Stop Automation</button>
+      </div>
+
+      <div class="progress-section">
+        <progress id="progressBar" value="0" max="100"></progress>
+        <div id="progressText">Progress: 0%</div>
+        <div id="etaText" class="eta">ETA: —</div>
+      </div>
+
+
+    </div>
+
+    <div class="log-section">
+      <h2>📊 Live Logs</h2>
+      <pre id="logOutput"></pre>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

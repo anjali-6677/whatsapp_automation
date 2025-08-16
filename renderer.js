@@ -1,0 +1,458 @@
+console.log('✅ Renderer loaded');
+console.log('window.electronAPI:', window.electronAPI);
+if (!window.electronAPI) {
+    alert(
+        'This application must be run using Electron. Open a terminal, run "npm install" and then "npm start".'
+    );
+}
+
+const selectExcel = document.getElementById('selectExcel');
+const selectPDF = document.getElementById('selectPDF');
+const selectMedia = document.getElementById('selectMedia');
+const startButton = document.getElementById('startButton');
+const stopButton = document.getElementById('stopButton');
+const logOutput = document.getElementById('logOutput');
+const progressBar = document.getElementById('progressBar');
+const progressText = document.getElementById('progressText');
+const etaText = document.getElementById('etaText');
+const sendLimitInput = document.getElementById('sendLimit');
+const toggleCleaner = document.getElementById('toggleCleaner');
+const cleanerSection = document.getElementById('dataCleanerSection');
+const cleanSelect = document.getElementById('cleanSelect');
+const whitelistInput = document.getElementById('whitelist');
+const blacklistInput = document.getElementById('blacklist');
+const prioritizeCheckbox = document.getElementById('prioritizeWhitelist');
+const cleanButton = document.getElementById('cleanButton');
+const cleanSummary = document.getElementById('cleanSummary');
+const loadCleaned = document.getElementById('loadCleaned');
+const dropZone = document.getElementById('dropZone');
+const themeSwitch = document.getElementById('themeSwitch');
+const previewCheckbox = document.getElementById('previewMode');
+const checkOnlyCheckbox = document.getElementById('checkOnlyMode');
+const templateSelect = document.getElementById('templateSelect');
+const reloadBtn = document.getElementById('reloadTemplates');
+const messageBox = document.getElementById('message');
+const templateNameInput = document.getElementById('templateName');
+const saveNewBtn = document.getElementById('saveTemplateNew');
+const saveUpdateBtn = document.getElementById('saveTemplateUpdate');
+const deleteBtn = document.getElementById('deleteTemplate');
+let templateList = [];
+let excelPath = '', pdfPath = '', mediaPath = '', countryCode = '';
+let cleanFilePath = '', cleanedPath = '';
+let cleanerInitialized = false;
+
+function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    themeSwitch.checked = theme === 'dark';
+}
+
+const storedTheme = localStorage.getItem('theme');
+if (storedTheme) {
+    applyTheme(storedTheme);
+} else {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    applyTheme(prefersDark ? 'dark' : 'light');
+}
+
+themeSwitch.addEventListener('change', () => {
+    const theme = themeSwitch.checked ? 'dark' : 'light';
+    applyTheme(theme);
+    localStorage.setItem('theme', theme);
+});
+
+const savedLimit = localStorage.getItem('sendLimit');
+if (savedLimit) {
+    sendLimitInput.value = savedLimit;
+}
+
+function updateModes() {
+    window.electronAPI.setModes({ preview: previewCheckbox.checked, checkOnly: checkOnlyCheckbox.checked });
+}
+previewCheckbox.addEventListener('change', updateModes);
+checkOnlyCheckbox.addEventListener('change', updateModes);
+updateModes();
+
+function genId(name='tpl') {
+  return `${name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}-${Date.now()}`;
+}
+
+async function populateTemplates() {
+  templateList = await window.templates.list();
+  const prev = templateSelect.value;
+  templateSelect.innerHTML = '<option value="">— Select a template —</option>';
+  templateList.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t.id || t.name;
+    opt.textContent = t.name;
+    opt.dataset.body = t.body || t.text || '';
+    templateSelect.appendChild(opt);
+  });
+  if ([...templateSelect.options].some(o => o.value === prev)) templateSelect.value = prev;
+  updateButtonsState();
+}
+
+function updateButtonsState() {
+  const hasSel = !!templateSelect.value;
+  saveUpdateBtn.disabled = !hasSel;
+  deleteBtn.disabled     = !hasSel;
+}
+
+templateSelect?.addEventListener('change', () => {
+  const sel = templateSelect.selectedOptions[0];
+  if (!sel) { updateButtonsState(); return; }
+  messageBox.value = sel.dataset.body || '';
+  templateNameInput.value = sel.textContent.trim();
+  updateButtonsState();
+  messageBox.dispatchEvent(new Event('input'));
+});
+
+saveNewBtn?.addEventListener('click', async () => {
+  const name = (templateNameInput.value || '').trim();
+  const body = (messageBox.value || '').trim();
+  if (!name) return alert('Enter a template name.');
+  if (!body) return alert('Message box is empty.');
+
+  const tpl = { id: genId(name), name, body };
+  const res = await window.templates.save(tpl);
+  if (res?.ok) {
+    await populateTemplates();
+    const found = [...templateSelect.options].find(o => (o.value === tpl.id || o.textContent === name));
+    if (found) templateSelect.value = found.value;
+    updateButtonsState();
+  } else {
+    alert('Failed to save template.');
+  }
+});
+
+saveUpdateBtn?.addEventListener('click', async () => {
+  const sel = templateSelect.selectedOptions[0];
+  if (!sel) return;
+  const idOrName = sel.value;
+  const name = (templateNameInput.value || sel.textContent).trim();
+  const body = (messageBox.value || '').trim();
+  if (!name) return alert('Enter a template name.');
+  if (!body) return alert('Message box is empty.');
+
+  const existing = templateList.find(t => (t.id === idOrName || t.name === idOrName));
+  const tpl = { id: existing?.id || genId(name), name, body };
+
+  const res = await window.templates.save(tpl);
+  if (res?.ok) {
+    await populateTemplates();
+    const found = [...templateSelect.options].find(o => (o.value === tpl.id || o.textContent === name));
+    if (found) templateSelect.value = found.value;
+    updateButtonsState();
+  } else {
+    alert('Failed to update template.');
+  }
+});
+
+deleteBtn?.addEventListener('click', async () => {
+  const sel = templateSelect.selectedOptions[0];
+  if (!sel) return;
+  if (!confirm('Delete this template?')) return;
+  const idOrName = sel.value;
+  const res = await window.templates.remove(idOrName);
+  if (res?.ok) {
+    templateNameInput.value = '';
+    await populateTemplates();
+  } else {
+    alert('Failed to delete template.');
+  }
+});
+
+reloadBtn?.addEventListener('click', populateTemplates);
+window.templates.onUpdated(populateTemplates);
+document.addEventListener('DOMContentLoaded', populateTemplates);
+
+document.addEventListener('keydown', (e) => {
+  const meta = e.ctrlKey || e.metaKey;
+  if (meta && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (templateSelect.value) {
+      saveUpdateBtn.click();
+    } else {
+      saveNewBtn.click();
+    }
+  }
+});
+
+function resetProgressUI(total = 0) {
+    progressBar.value = 0;
+    progressText.textContent = total
+        ? `Progress: 0 / ${total} (0%)`
+        : `Progress: 0 / 0 (0%)`;
+    etaText.style.display = 'none';
+    etaText.textContent = 'ETA: —';
+}
+
+let __progressState = { startTs: 0, total: 0, completed: 0, emaRate: 0, lastTs: 0 };
+
+function startProgress(total) {
+    __progressState = {
+        startTs: Date.now(),
+        total,
+        completed: 0,
+        emaRate: 0,
+        lastTs: Date.now(),
+    };
+    resetProgressUI(total);
+    etaText.style.display = 'block';
+}
+
+function formatETA(sec) {
+    const s = Math.max(0, Math.round(sec));
+    if (s >= 3600) {
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return `${h}h ${m}m`;
+    }
+    if (s >= 60) {
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${m}m ${r}s`;
+    }
+    return `${s}s`;
+}
+
+function tickProgress(completed) {
+    const s = __progressState;
+    if (!s.startTs || !s.total) return;
+    const now = Date.now();
+    const deltaItems = completed - s.completed;
+    const deltaTime = (now - s.lastTs) / 1000;
+    const instantRate = deltaTime > 0 ? deltaItems / deltaTime : 0;
+    const alpha = 0.2;
+    s.emaRate = s.emaRate ? alpha * instantRate + (1 - alpha) * s.emaRate : instantRate;
+    s.completed = completed;
+    s.lastTs = now;
+    const percent = s.total ? Math.min(Math.round((completed / s.total) * 100), 100) : 0;
+    progressBar.value = percent;
+    progressText.textContent = `Progress: ${completed} / ${s.total} (${percent}%)`;
+    let etaDisplay = '—';
+    if (completed >= s.total) {
+        etaDisplay = 'done';
+    } else if (s.emaRate > 0) {
+        const remaining = s.total - completed;
+        const etaSec = remaining / Math.max(s.emaRate, 0.01);
+        etaDisplay = formatETA(etaSec);
+    }
+    etaText.textContent = `ETA: ${etaDisplay}`;
+}
+
+window.startProgress = startProgress;
+window.tickProgress = tickProgress;
+
+
+function initDataCleaner() {
+    if (cleanerInitialized) return;
+    cleanerInitialized = true;
+
+    cleanSelect.addEventListener('click', async () => {
+        cleanFilePath = await window.electronAPI.selectFile('excel');
+        if (!cleanFilePath) return;
+        document.getElementById('cleanFilePath').innerText = cleanFilePath;
+    });
+
+    cleanButton.addEventListener('click', async () => {
+        if (!cleanFilePath) { alert('Select file first'); return; }
+        const white = whitelistInput.value.split(',').map(s => s.trim()).filter(Boolean);
+        const black = blacklistInput.value.split(',').map(s => s.trim()).filter(Boolean);
+        const prioritize = prioritizeCheckbox.checked;
+        cleanedPath = await window.electronAPI.cleanData(
+            cleanFilePath,
+            white,
+            black,
+            prioritize
+        );
+        loadCleaned.disabled = false;
+    });
+
+    loadCleaned.addEventListener('click', async () => {
+        if (!cleanedPath) return;
+        excelPath = await window.electronAPI.loadCleanedData(cleanedPath);
+        document.getElementById('excelPath').innerText = excelPath;
+        logOutput.textContent += '✅ Cleaned file loaded. Ready to start automation.\n';
+        checkReady();
+        resetProgressUI(0);
+        // logOutput.textContent = '';
+    });
+}
+
+toggleCleaner.addEventListener('click', () => {
+    console.log('Button clicked!');
+    window.electronAPI.test();
+    if (cleanerSection.style.display === 'none') {
+        cleanerSection.style.display = 'block';
+        initDataCleaner();
+    } else {
+        cleanerSection.style.display = 'none';
+    }
+});
+
+selectExcel.addEventListener('click', async () => {
+    countryCode = document.getElementById('countryCode').value.trim().replace(/[^0-9]/g, '');
+    if (!countryCode) { alert("Enter valid country code"); return; }
+    excelPath = await window.electronAPI.selectFile('excel');
+    if (!excelPath) return;
+    document.getElementById('excelPath').innerText = excelPath;
+    const cleaned = await window.electronAPI.cleanExcel(excelPath, countryCode);
+    logOutput.textContent += `Cleaned Contacts: ${cleaned} ready\n`;
+    checkReady();
+    resetProgressUI(0);
+    // logOutput.textContent = '';
+});
+
+selectPDF.addEventListener('click', async () => {
+    pdfPath = await window.electronAPI.selectFile('pdf');
+    if (!pdfPath) return;
+    document.getElementById('pdfPath').innerText = pdfPath;
+    checkReady();
+});
+
+selectMedia.addEventListener('click', async () => {
+    mediaPath = await window.electronAPI.selectFile('media');
+    if (!mediaPath) return;
+    document.getElementById('mediaPath').innerText = mediaPath;
+    checkReady();
+});
+
+dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('drag-over');
+});
+
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleDroppedFiles(e.dataTransfer.files);
+});
+
+dropZone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectExcel.click();
+    }
+});
+
+dropZone.addEventListener('click', () => selectExcel.click());
+
+async function handleDroppedFiles(files) {
+    let excelHandled = false;
+    let pdfHandled = false;
+    let mediaHandled = false;
+    for (const file of files) {
+        const name = file.name.toLowerCase();
+        if (!excelHandled && (name.endsWith('.xlsx') || name.endsWith('.csv'))) {
+            countryCode = document
+                .getElementById('countryCode')
+                .value.trim()
+                .replace(/[^0-9]/g, '');
+            if (!countryCode) {
+                alert('Enter valid country code');
+            } else {
+                excelPath = file.path;
+                document.getElementById('excelPath').innerText = excelPath;
+                const cleaned = await window.electronAPI.cleanExcel(excelPath, countryCode);
+                logOutput.textContent += `Cleaned Contacts: ${cleaned} ready\n`;
+                resetProgressUI(0);
+                checkReady();
+            }
+            excelHandled = true;
+        } else if (!pdfHandled && name.endsWith('.pdf')) {
+            pdfPath = file.path;
+            document.getElementById('pdfPath').innerText = pdfPath;
+            pdfHandled = true;
+            checkReady();
+        } else if (!mediaHandled && name.match(/\.(png|jpe?g|mp4|mov|avi)$/)) {
+            mediaPath = file.path;
+            document.getElementById('mediaPath').innerText = mediaPath;
+            mediaHandled = true;
+            checkReady();
+        } else {
+            logOutput.textContent += `Unsupported file: ${file.name}\n`;
+        }
+    }
+}
+
+function checkReady() {
+    const message = document.getElementById('message').value.trim();
+    startButton.disabled = !(excelPath && (message || pdfPath || mediaPath));
+}
+
+startButton.addEventListener('click', async () => {
+    const message = document.getElementById('message').value.trim();
+    const minDelay = parseInt(document.getElementById('minDelay').value.trim());
+    const maxDelay = parseInt(document.getElementById('maxDelay').value.trim());
+    const sendLimitVal = parseInt(sendLimitInput.value.trim(), 10);
+    const effectiveLimit = isNaN(sendLimitVal) || sendLimitVal <= 0 ? null : sendLimitVal;
+    const currentCode = document
+        .getElementById('countryCode')
+        .value.trim()
+        .replace(/[^0-9]/g, '');
+    if (
+        isNaN(minDelay) ||
+        isNaN(maxDelay) ||
+        minDelay <= 0 ||
+        maxDelay <= 0 ||
+        minDelay > maxDelay
+    ) {
+        alert('Invalid delay values. Ensure min and max are positive numbers and min <= max.');
+        return;
+    }
+    if (effectiveLimit) {
+        localStorage.setItem('sendLimit', effectiveLimit);
+    } else {
+        localStorage.removeItem('sendLimit');
+    }
+    resetProgressUI(0);
+    window.electronAPI.startAutomation(
+        excelPath,
+        pdfPath,
+        mediaPath,
+        message,
+        minDelay,
+        maxDelay,
+        currentCode,
+        effectiveLimit
+    );
+    startButton.disabled = true;
+    stopButton.disabled = false;
+});
+
+stopButton.addEventListener('click', () => {
+    window.electronAPI.stopAutomation();
+});
+
+document.getElementById('message').addEventListener('input', checkReady);
+window.electronAPI.onLog((log) => {
+    logOutput.textContent += log + "\n";
+    logOutput.scrollTop = logOutput.scrollHeight;
+});
+
+window.electronAPI.onProgress((processed, total) => {
+    const t = Math.max(0, Number(total) || 0);
+    const pRaw = Math.max(0, Number(processed) || 0);
+    const p = t ? Math.min(pRaw, t) : 0;
+    if (__progressState.total !== t) {
+        startProgress(t);
+    }
+    tickProgress(p);
+});
+
+window.electronAPI.onCleanSummary((summary) => {
+    cleanSummary.textContent = JSON.stringify(summary, null, 2);
+});
+
+window.electronAPI.onAutomationEnd(() => {
+    startButton.disabled = false;
+    stopButton.disabled = true;
+    if (
+        __progressState.total > 0 &&
+        __progressState.completed >= __progressState.total
+    ) {
+        etaText.textContent = 'ETA: done';
+    }
+});
