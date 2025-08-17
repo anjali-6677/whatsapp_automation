@@ -6,6 +6,13 @@ if (!window.electronAPI) {
     );
 }
 
+const licenseInput = document.getElementById('licenseKey');
+const licenseOverlay = document.getElementById('licenseOverlay');
+const licenseErrorMsg = document.getElementById('licenseErrorMsg');
+const licenseCloseBtn = document.getElementById('licenseCloseBtn');
+const machineId = window.electronAPI?.machineId;
+const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
+
 const selectExcel = document.getElementById('selectExcel');
 const selectPDF = document.getElementById('selectPDF');
 const selectMedia = document.getElementById('selectMedia');
@@ -40,6 +47,53 @@ let templateList = [];
 let excelPath = '', pdfPath = '', mediaPath = '', countryCode = '';
 let cleanFilePath = '', cleanedPath = '';
 let cleanerInitialized = false;
+
+function showLicenseError(msg) {
+    licenseOverlay.style.display = 'flex';
+    if (msg && licenseErrorMsg) licenseErrorMsg.textContent = msg;
+}
+
+function hideLicenseError() {
+    licenseOverlay.style.display = 'none';
+}
+
+licenseCloseBtn?.addEventListener('click', hideLicenseError);
+
+async function validateLicense() {
+    const key = (licenseInput.value || '').trim();
+    if (!key) {
+        showLicenseError('License key required');
+        return false;
+    }
+    localStorage.setItem('licenseKey', key);
+    try {
+        const res = await fetch(VALIDATE_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ product_key: key, device_id: machineId })
+        });
+        const data = await res.json().catch(() => ({}));
+        const ok = res.ok && (data === true || data.valid === true || data.success === true);
+        if (!ok) {
+            showLicenseError(data.error || 'License validation failed');
+        } else {
+            hideLicenseError();
+        }
+        return ok;
+    } catch (err) {
+        showLicenseError(err.message || 'License validation failed');
+        return false;
+    }
+}
+
+const storedKey = localStorage.getItem('licenseKey');
+if (storedKey) {
+    licenseInput.value = storedKey;
+}
+licenseInput.addEventListener('change', () => {
+    validateLicense();
+});
+validateLicense();
 
 function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
@@ -383,6 +437,9 @@ function checkReady() {
 }
 
 startButton.addEventListener('click', async () => {
+    if (!(await validateLicense())) {
+        return;
+    }
     const message = document.getElementById('message').value.trim();
     const minDelay = parseInt(document.getElementById('minDelay').value.trim());
     const maxDelay = parseInt(document.getElementById('maxDelay').value.trim());

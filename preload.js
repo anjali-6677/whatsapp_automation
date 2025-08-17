@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const { machineIdSync } = require('node-machine-id');
 console.log('✅ Preload script loaded');
+const machineId = machineIdSync({ original: true });
 contextBridge.exposeInMainWorld('electronAPI', {
+    machineId,
     test: () => console.log('✅ electronAPI.test called'),
     selectFile: (type) => ipcRenderer.invoke('select-file', type),
     cleanExcel: (file, code) => ipcRenderer.invoke('clean-excel', file, code),
