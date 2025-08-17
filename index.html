@@ -23,6 +23,11 @@
       </label>
     </div>
 
+    <div class="license-section">
+      <label>🔑 License Key</label>
+      <input type="password" id="licenseKey" placeholder="Enter license key" required>
+    </div>
+
     <button id="toggleCleaner" class="toggle-button">🧹 Data Cleaner</button>
 
       <div id="dataCleanerSection" class="cleaner-section" style="display:none;">
@@ -119,6 +124,14 @@
       <pre id="logOutput"></pre>
     </div>
   </div>
+
+      <div id="licenseOverlay" class="license-overlay">
+        <div>
+          <h2>License validation failed</h2>
+          <p id="licenseErrorMsg">Please contact support.</p>
+          <button id="licenseCloseBtn">Close</button>
+        </div>
+      </div>
 
   <script src="renderer.js"></script>
 </body>
