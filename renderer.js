@@ -69,7 +69,6 @@ toggleLicense?.addEventListener('click', () => {
 async function validateLicense() {
     const key = (licenseInput.value || '').trim();
     if (!key) {
-        showLicenseError('License key required');
         return false;
     }
     localStorage.setItem('licenseKey', key);
@@ -90,16 +89,23 @@ async function validateLicense() {
     } catch (err) {
         showLicenseError(err.message || 'License validation failed');
         return false;
+    } finally {
+        licenseValidated = true;
     }
 }
 
+let licenseValidated = false;
 const storedKey = localStorage.getItem('licenseKey');
 if (storedKey) {
     licenseInput.value = storedKey;
-    validateLicense();
 }
-licenseInput.addEventListener('change', () => {
-    validateLicense();
+licenseInput.addEventListener('input', () => {
+    licenseValidated = false;
+});
+document.addEventListener('focusin', (e) => {
+    if (e.target !== licenseInput && !licenseValidated && licenseInput.value.trim()) {
+        validateLicense();
+    }
 });
 
 function applyTheme(theme) {

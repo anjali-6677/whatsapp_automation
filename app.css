@@ -150,6 +150,7 @@ body {
 
 input[type="text"], input[type="number"], input[type="password"], textarea {
   width: 100%;
+  box-sizing: border-box;
   padding: 15px 18px;
   margin-top: 10px;
   border: 1px solid var(--border);
@@ -445,6 +446,7 @@ progress::-webkit-progress-value {
 
 .password-wrapper {
   position: relative;
+  width: 100%;
 }
 
 .password-wrapper input {
