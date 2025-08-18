@@ -11,7 +11,6 @@ const licenseOverlay = document.getElementById('licenseOverlay');
 const licenseErrorMsg = document.getElementById('licenseErrorMsg');
 const licenseCloseBtn = document.getElementById('licenseCloseBtn');
 const toggleLicense = document.getElementById('toggleLicense');
-const machineId = window.electronAPI?.machineId;
 const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
 
 const selectExcel = document.getElementById('selectExcel');
@@ -71,6 +70,14 @@ async function validateLicense() {
     if (!key) {
         return false;
     }
+
+    const machineId = window.electronAPI?.machineId;
+    if (!machineId) {
+        showLicenseError('Device ID not ready. Please try again.');
+        licenseValidated = false;
+        return false;
+    }
+
     localStorage.setItem('licenseKey', key);
     try {
         const res = await fetch(VALIDATE_URL, {
@@ -82,15 +89,16 @@ async function validateLicense() {
         const ok = res.ok && (data === true || data.valid === true || data.success === true);
         if (!ok) {
             showLicenseError(data.error || 'License validation failed');
+            licenseValidated = false;
         } else {
             hideLicenseError();
+            licenseValidated = true;
         }
         return ok;
     } catch (err) {
         showLicenseError(err.message || 'License validation failed');
+        licenseValidated = false;
         return false;
-    } finally {
-        licenseValidated = true;
     }
 }
 
