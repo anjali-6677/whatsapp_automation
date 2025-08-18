@@ -1,9 +1,6 @@
 console.log('✅ Renderer loaded');
-console.log('window.electronAPI:', window.electronAPI);
 if (!window.electronAPI) {
-    alert(
-        'This application must be run using Electron. Open a terminal, run "npm install" and then "npm start".'
-    );
+    console.warn('⚠️ electronAPI not available');
 }
 
 const licenseInput = document.getElementById('licenseKey');
@@ -71,7 +68,8 @@ async function validateLicense() {
         return false;
     }
 
-    const machineId = window.electronAPI?.machineId;
+    const getMachineId = window.electronAPI?.getMachineId;
+    const machineId = getMachineId ? await getMachineId() : null;
     if (!machineId) {
         showLicenseError('Device ID not ready. Please try again.');
         licenseValidated = false;
