@@ -10,6 +10,7 @@ const licenseInput = document.getElementById('licenseKey');
 const licenseOverlay = document.getElementById('licenseOverlay');
 const licenseErrorMsg = document.getElementById('licenseErrorMsg');
 const licenseCloseBtn = document.getElementById('licenseCloseBtn');
+const toggleLicense = document.getElementById('toggleLicense');
 const machineId = window.electronAPI?.machineId;
 const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
 
@@ -59,6 +60,12 @@ function hideLicenseError() {
 
 licenseCloseBtn?.addEventListener('click', hideLicenseError);
 
+toggleLicense?.addEventListener('click', () => {
+    const isHidden = licenseInput.type === 'password';
+    licenseInput.type = isHidden ? 'text' : 'password';
+    toggleLicense.textContent = isHidden ? '🙈' : '👁️';
+});
+
 async function validateLicense() {
     const key = (licenseInput.value || '').trim();
     if (!key) {
@@ -89,11 +96,11 @@ async function validateLicense() {
 const storedKey = localStorage.getItem('licenseKey');
 if (storedKey) {
     licenseInput.value = storedKey;
+    validateLicense();
 }
 licenseInput.addEventListener('change', () => {
     validateLicense();
 });
-validateLicense();
 
 function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
