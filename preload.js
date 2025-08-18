@@ -1,19 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const { machineId, machineIdSync } = require('node-machine-id');
+const { getMachineIdSync } = require('native-machine-id');
 console.log('✅ Preload script loaded');
 
 let cachedId;
 async function resolveMachineId() {
     if (cachedId) return cachedId;
     try {
-        cachedId = machineIdSync({ original: true });
-    } catch {
-        try {
-            cachedId = await machineId({ original: true });
-        } catch (err) {
-            console.warn('Failed to obtain machine ID', err);
-            cachedId = null;
-        }
+        cachedId = getMachineIdSync({ raw: true });
+    } catch (err) {
+        console.warn('Failed to obtain machine ID', err);
+        cachedId = null;
     }
     return cachedId;
 }

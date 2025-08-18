@@ -11,7 +11,7 @@
   "dependencies": {
     "electron": "36.5.0",
     "electron-prompt": "^1.7.0",
-    "node-machine-id": "^1.1.12",
+    "native-machine-id": "^0.2.1",
     "qrcode-terminal": "^0.12.0",
     "whatsapp-web.js": "^1.23.0",
     "xlsx": "^0.18.5"
