@@ -453,6 +453,24 @@ progress::-webkit-progress-value {
   padding-right: 40px;
 }
 
+.license-status {
+  margin-top: 6px;
+  font-size: 14px;
+  min-height: 1em;
+}
+
+.license-status.success {
+  color: #4caf50;
+}
+
+.license-status.error {
+  color: #ff4d4d;
+}
+
+.license-status.pending {
+  color: var(--muted);
+}
+
 .toggle-visibility {
   position: absolute;
   top: 50%;

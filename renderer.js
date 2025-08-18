@@ -8,6 +8,7 @@ const licenseOverlay = document.getElementById('licenseOverlay');
 const licenseErrorMsg = document.getElementById('licenseErrorMsg');
 const licenseCloseBtn = document.getElementById('licenseCloseBtn');
 const toggleLicense = document.getElementById('toggleLicense');
+const licenseStatus = document.getElementById('licenseStatus');
 const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
 
 const selectExcel = document.getElementById('selectExcel');
@@ -48,10 +49,18 @@ let cleanerInitialized = false;
 function showLicenseError(msg) {
     licenseOverlay.style.display = 'flex';
     if (msg && licenseErrorMsg) licenseErrorMsg.textContent = msg;
+    setLicenseStatus(msg || 'License validation failed', 'error');
 }
 
 function hideLicenseError() {
     licenseOverlay.style.display = 'none';
+}
+
+function setLicenseStatus(text = '', type = '') {
+    if (licenseStatus) {
+        licenseStatus.textContent = text;
+        licenseStatus.className = 'license-status' + (type ? ` ${type}` : '');
+    }
 }
 
 licenseCloseBtn?.addEventListener('click', hideLicenseError);
@@ -65,13 +74,16 @@ toggleLicense?.addEventListener('click', () => {
 async function validateLicense(attempt = 0) {
     const key = (licenseInput.value || '').trim();
     if (!key) {
+        setLicenseStatus('');
         return false;
     }
+    setLicenseStatus('Validating license...', 'pending');
 
     const getMachineId = window.electronAPI?.getMachineId;
     const machineId = getMachineId ? await getMachineId() : null;
     if (!machineId) {
         console.warn('Device ID not ready, retrying license validation...');
+        setLicenseStatus('Preparing device ID...', 'pending');
         licenseValidated = false;
         if (attempt < 5) {
             setTimeout(() => validateLicense(attempt + 1), 500);
@@ -93,11 +105,13 @@ async function validateLicense(attempt = 0) {
             licenseValidated = false;
         } else {
             hideLicenseError();
+            setLicenseStatus('License key valid', 'success');
             licenseValidated = true;
         }
         return ok;
     } catch (err) {
-        showLicenseError(err.message || 'License validation failed');
+        const msg = err.message || 'License validation failed';
+        showLicenseError(msg);
         licenseValidated = false;
         return false;
     }
@@ -110,6 +124,7 @@ if (storedKey) {
 }
 licenseInput.addEventListener('input', () => {
     licenseValidated = false;
+    setLicenseStatus('');
 });
 document.addEventListener('focusin', (e) => {
     if (e.target !== licenseInput && !licenseValidated && licenseInput.value.trim()) {
