@@ -25,7 +25,10 @@
 
     <div class="license-section">
       <label>🔑 License Key</label>
-      <input type="password" id="licenseKey" placeholder="Enter license key" required>
+      <div class="password-wrapper">
+        <input type="password" id="licenseKey" placeholder="Enter license key" required>
+        <span id="toggleLicense" class="toggle-visibility" aria-label="Show or hide license key">👁️</span>
+      </div>
     </div>
 
     <button id="toggleCleaner" class="toggle-button">🧹 Data Cleaner</button>
