@@ -1,23 +1,18 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const { getMachineIdSync } = require('native-machine-id');
+const { machineIdSync } = require('node-machine-id');
 console.log('✅ Preload script loaded');
 
-let cachedId;
-async function resolveMachineId() {
-    if (cachedId) return cachedId;
+function resolveMachineId() {
     try {
-        cachedId = getMachineIdSync({ raw: true });
+        return machineIdSync({ original: true });
     } catch (err) {
         console.warn('Failed to obtain machine ID', err);
-        cachedId = null;
+        return null;
     }
-    return cachedId;
 }
 
-resolveMachineId();
-
 contextBridge.exposeInMainWorld('electronAPI', {
-    getMachineId: resolveMachineId,
+    getMachineId: async () => resolveMachineId(),
     test: () => console.log('✅ electronAPI.test called'),
     selectFile: (type) => ipcRenderer.invoke('select-file', type),
     cleanExcel: (file, code) => ipcRenderer.invoke('clean-excel', file, code),

@@ -71,7 +71,20 @@ toggleLicense?.addEventListener('click', () => {
     toggleLicense.textContent = isHidden ? '🙈' : '👁️';
 });
 
-async function validateLicense(attempt = 0) {
+async function getDeviceId() {
+    const getMachineId = window.electronAPI?.getMachineId;
+    let id = getMachineId ? await getMachineId() : null;
+    if (!id) {
+        id = localStorage.getItem('deviceId');
+        if (!id && typeof crypto?.randomUUID === 'function') {
+            id = crypto.randomUUID();
+            localStorage.setItem('deviceId', id);
+        }
+    }
+    return id;
+}
+
+async function validateLicense() {
     const key = (licenseInput.value || '').trim();
     if (!key) {
         setLicenseStatus('');
@@ -79,15 +92,10 @@ async function validateLicense(attempt = 0) {
     }
     setLicenseStatus('Validating license...', 'pending');
 
-    const getMachineId = window.electronAPI?.getMachineId;
-    const machineId = getMachineId ? await getMachineId() : null;
+    const machineId = await getDeviceId();
     if (!machineId) {
-        console.warn('Device ID not ready, retrying license validation...');
-        setLicenseStatus('Preparing device ID...', 'pending');
+        setLicenseStatus('Unable to prepare device ID', 'error');
         licenseValidated = false;
-        if (attempt < 5) {
-            setTimeout(() => validateLicense(attempt + 1), 500);
-        }
         return false;
     }
 
