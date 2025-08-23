@@ -63,7 +63,12 @@ function setLicenseStatus(text = '', type = '') {
     }
 }
 
-licenseCloseBtn?.addEventListener('click', hideLicenseError);
+let skipNextValidation = false;
+licenseCloseBtn?.addEventListener('click', () => {
+    hideLicenseError();
+    skipNextValidation = true;
+    licenseInput.focus();
+});
 
 toggleLicense?.addEventListener('click', () => {
     const isHidden = licenseInput.type === 'password';
@@ -135,6 +140,10 @@ licenseInput.addEventListener('input', () => {
     setLicenseStatus('');
 });
 document.addEventListener('focusin', (e) => {
+    if (skipNextValidation) {
+        skipNextValidation = false;
+        return;
+    }
     if (e.target !== licenseInput && !licenseValidated && licenseInput.value.trim()) {
         validateLicense();
     }
