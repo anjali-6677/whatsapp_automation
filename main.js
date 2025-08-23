@@ -5,6 +5,7 @@ const prompt = require('electron-prompt');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const xlsx = require('xlsx');
 const { randomUUID } = require('crypto');
+const { machineIdSync } = require('node-machine-id');
 const { getPhoneField, normalizePhoneNumber } = require('./cleanNumbers');
 const { personalizeMessage } = require('./personalizeMessage');
 const { getMappedValue, getMappedKey } = require('./getCompanyName');
@@ -16,19 +17,21 @@ const TemplateManager = require('./TemplateManager');
 const AvailabilityCache = require('./AvailabilityCache');
 const SESSION_ROOT = path.join(app.getPath('userData'), '.wwebjs_auth');
 
-function getOrCreateDeviceId() {
-    const dir = app.getPath('userData');
-    const file = path.join(dir, 'device-id.json');
+function resolveDeviceId() {
     try {
-        if (fs.existsSync(file)) {
-            return JSON.parse(fs.readFileSync(file, 'utf8')).id;
-        }
-    } catch (_) {}
-    const id = randomUUID();
-    try {
-        fs.writeFileSync(file, JSON.stringify({ id }), 'utf8');
-    } catch (_) {}
-    return id;
+        return machineIdSync({ original: true });
+    } catch (_) {
+        const dir = app.getPath('userData');
+        const file = path.join(dir, 'device-id.json');
+        try {
+            if (fs.existsSync(file)) {
+                return JSON.parse(fs.readFileSync(file, 'utf8')).id;
+            }
+        } catch (_) {}
+        const id = randomUUID();
+        try { fs.writeFileSync(file, JSON.stringify({ id }), 'utf8'); } catch (_) {}
+        return id;
+    }
 }
 let deviceId;
 
@@ -249,7 +252,7 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
-    deviceId = getOrCreateDeviceId();
+    deviceId = resolveDeviceId();
     ipcMain.handle('device-id', () => deviceId);
     console.log('[appData]', app.getPath('userData'));
     templateMgr = new TemplateManager(app.getPath('userData'));
