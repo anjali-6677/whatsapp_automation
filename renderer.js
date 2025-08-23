@@ -77,16 +77,8 @@ toggleLicense?.addEventListener('click', () => {
 });
 
 async function getDeviceId() {
-    const getMachineId = window.electronAPI?.getMachineId;
-    let id = getMachineId ? await getMachineId() : null;
-    if (!id) {
-        id = localStorage.getItem('deviceId');
-        if (!id && typeof crypto?.randomUUID === 'function') {
-            id = crypto.randomUUID();
-            localStorage.setItem('deviceId', id);
-        }
-    }
-    return id;
+    const getId = window.electronAPI?.getDeviceId;
+    return getId ? await getId() : null;
 }
 
 async function validateLicense() {
@@ -97,8 +89,8 @@ async function validateLicense() {
     }
     setLicenseStatus('Validating license...', 'pending');
 
-    const machineId = await getDeviceId();
-    if (!machineId) {
+    const deviceId = await getDeviceId();
+    if (!deviceId) {
         setLicenseStatus('Unable to prepare device ID', 'error');
         licenseValidated = false;
         return false;
@@ -109,7 +101,7 @@ async function validateLicense() {
         const res = await fetch(VALIDATE_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product_key: key, device_id: machineId })
+            body: JSON.stringify({ product_key: key, device_id: deviceId })
         });
         const data = await res.json().catch(() => ({}));
         const ok = res.ok && (data === true || data.valid === true || data.success === true);
