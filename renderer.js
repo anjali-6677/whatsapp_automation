@@ -177,7 +177,13 @@ function genId(name='tpl') {
 }
 
 async function populateTemplates() {
-  templateList = await window.templates.list();
+  if (!window.templates) return;
+  try {
+    templateList = await window.templates.list();
+  } catch (err) {
+    console.error('Template list failed', err);
+    templateList = [];
+  }
   const prev = templateSelect.value;
   templateSelect.innerHTML = '<option value="">— Select a template —</option>';
   templateList.forEach(t => {
@@ -207,6 +213,7 @@ templateSelect?.addEventListener('change', () => {
 });
 
 saveNewBtn?.addEventListener('click', async () => {
+  if (!window.templates?.save) return alert('Templates unavailable.');
   const name = (templateNameInput.value || '').trim();
   const body = (messageBox.value || '').trim();
   if (!name) return alert('Enter a template name.');
@@ -225,6 +232,7 @@ saveNewBtn?.addEventListener('click', async () => {
 });
 
 saveUpdateBtn?.addEventListener('click', async () => {
+  if (!window.templates?.save) return alert('Templates unavailable.');
   const sel = templateSelect.selectedOptions[0];
   if (!sel) return;
   const idOrName = sel.value;
@@ -248,6 +256,7 @@ saveUpdateBtn?.addEventListener('click', async () => {
 });
 
 deleteBtn?.addEventListener('click', async () => {
+  if (!window.templates?.remove) return alert('Templates unavailable.');
   const sel = templateSelect.selectedOptions[0];
   if (!sel) return;
   if (!confirm('Delete this template?')) return;
@@ -261,9 +270,9 @@ deleteBtn?.addEventListener('click', async () => {
   }
 });
 
-reloadBtn?.addEventListener('click', populateTemplates);
-window.templates.onUpdated(populateTemplates);
-document.addEventListener('DOMContentLoaded', populateTemplates);
+reloadBtn?.addEventListener('click', () => populateTemplates());
+window.templates?.onUpdated?.(populateTemplates);
+document.addEventListener('DOMContentLoaded', () => populateTemplates());
 
 document.addEventListener('keydown', (e) => {
   const meta = e.ctrlKey || e.metaKey;
