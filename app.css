@@ -489,6 +489,7 @@ progress::-webkit-progress-value {
   padding: 0 20px;
   height: 100%;
   white-space: nowrap;
+  border-radius: 4px;
 }
 
 .license-status {
