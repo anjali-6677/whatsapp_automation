@@ -83,7 +83,7 @@ npm test
    Enter e.g. `91` (supports `+91XXXXXXXXXX`, `91XXXXXXXXXX`, `XXXXXXXXXX`).
 
 2. **Load Contacts**
-   Click **Select File** and choose `.xlsx` or `.csv` with `Phone`. Add `companyName` for personalization.
+   Click the drop zone or drag a file to choose `.xlsx` or `.csv` with `Phone`. Add `companyName` for personalization.
 
 3. **(Optional) Attachments**
    **Select PDF** or **Select Image**.

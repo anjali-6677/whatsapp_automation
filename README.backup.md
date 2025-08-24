@@ -32,7 +32,7 @@ Run `npm outdated` to check for updates. Apply minor and patch upgrades with `np
 
 ## Usage
 1. **Enter your country code.** Phone numbers are automatically normalized using this code, so formats like `+91XXXXXXXXXX`, `91XXXXXXXXXX`, or plain ten-digit numbers all work.
-2. Click **Select File** and choose either an `.xlsx` or `.csv` file with a column named `Phone`.
+2. Click the drop zone or drag a file to choose either an `.xlsx` or `.csv` file with a column named `Phone`.
    Include a `companyName` (or `company`) column if you want personalized messages.
    The phone numbers are cleaned and written back to the file while preserving
    all other columns.

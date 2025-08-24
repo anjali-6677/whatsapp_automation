@@ -25,10 +25,14 @@
 
     <div class="license-section">
       <label>🔑 License Key</label>
-      <div class="password-wrapper">
-        <input type="password" id="licenseKey" placeholder="Enter license key" required>
-        <span id="toggleLicense" class="toggle-visibility" aria-label="Show or hide license key">👁️</span>
+      <div class="license-row">
+        <div class="password-wrapper">
+          <input type="password" id="licenseKey" placeholder="Enter license key" required>
+          <span id="toggleLicense" class="toggle-visibility" aria-label="Show or hide license key">👁️</span>
+        </div>
+        <button id="validateLicenseBtn" type="button">Validate</button>
       </div>
+      <div id="licenseStatus" class="license-status"></div>
     </div>
 
     <button id="toggleCleaner" class="toggle-button">🧹 Data Cleaner</button>
@@ -57,12 +61,9 @@
       <label>🌍 Country Code</label>
       <input type="text" id="countryCode" value="91" placeholder="Country Code">
 
-      <div id="dropZone" class="drop-zone" aria-label="Drop files here" role="button" tabindex="0">
-        Drag & Drop Excel/CSV, PDF, or Media here
+      <div id="dropZone" class="drop-zone" aria-label="Select or drop files" role="button" tabindex="0">
+        Drag & Drop or Click to Select Excel/CSV, PDF, or Media
       </div>
-
-      <label>📂 Select File (Excel or CSV) (Required)</label>
-      <button id="selectExcel">Select File</button>
       <div class="path" id="excelPath"></div>
 
         <div class="file-row">
@@ -86,8 +87,8 @@
           </div>
         </div>
 
-        <div class="row items-center gap-2" style="margin-top:8px">
-          <input id="templateName" type="text" placeholder="Template name" style="min-width:280px" />
+        <input id="templateName" type="text" placeholder="Template name" />
+        <div class="template-actions">
           <button id="saveTemplateNew" type="button">Save as New</button>
           <button id="saveTemplateUpdate" type="button" disabled>Update Selected</button>
           <button id="deleteTemplate" type="button" disabled>Delete</button>
@@ -105,8 +106,10 @@
       <label>🚦 Send Limit (successful sends)</label>
       <input type="number" id="sendLimit" value="100" min="1" placeholder="e.g., 100">
 
-      <label class="icon-label"><input type="checkbox" id="previewMode"> Preview Mode</label>
-      <label class="icon-label"><input type="checkbox" id="checkOnlyMode"> WhatsApp Availability Check Only</label>
+      <div class="mode-options">
+        <label class="icon-label"><input type="checkbox" id="previewMode"> Preview Mode</label>
+        <label class="icon-label"><input type="checkbox" id="checkOnlyMode"> WhatsApp Availability Check Only</label>
+      </div>
 
       <div class="button-section">
         <button id="startButton" disabled>Start Automation</button>

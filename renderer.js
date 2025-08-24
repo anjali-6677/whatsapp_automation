@@ -1,9 +1,6 @@
 console.log('✅ Renderer loaded');
-console.log('window.electronAPI:', window.electronAPI);
 if (!window.electronAPI) {
-    alert(
-        'This application must be run using Electron. Open a terminal, run "npm install" and then "npm start".'
-    );
+    console.warn('⚠️ electronAPI not available');
 }
 
 const licenseInput = document.getElementById('licenseKey');
@@ -11,10 +8,10 @@ const licenseOverlay = document.getElementById('licenseOverlay');
 const licenseErrorMsg = document.getElementById('licenseErrorMsg');
 const licenseCloseBtn = document.getElementById('licenseCloseBtn');
 const toggleLicense = document.getElementById('toggleLicense');
-const machineId = window.electronAPI?.machineId;
+const licenseStatus = document.getElementById('licenseStatus');
+const validateLicenseBtn = document.getElementById('validateLicenseBtn');
 const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
 
-const selectExcel = document.getElementById('selectExcel');
 const selectPDF = document.getElementById('selectPDF');
 const selectMedia = document.getElementById('selectMedia');
 const startButton = document.getElementById('startButton');
@@ -52,13 +49,26 @@ let cleanerInitialized = false;
 function showLicenseError(msg) {
     licenseOverlay.style.display = 'flex';
     if (msg && licenseErrorMsg) licenseErrorMsg.textContent = msg;
+    setLicenseStatus(msg || 'License validation failed', 'error');
 }
 
 function hideLicenseError() {
     licenseOverlay.style.display = 'none';
 }
 
-licenseCloseBtn?.addEventListener('click', hideLicenseError);
+function setLicenseStatus(text = '', type = '') {
+    if (licenseStatus) {
+        licenseStatus.textContent = text;
+        licenseStatus.className = 'license-status' + (type ? ` ${type}` : '');
+    }
+}
+
+let skipNextValidation = false;
+licenseCloseBtn?.addEventListener('click', () => {
+    hideLicenseError();
+    skipNextValidation = true;
+    licenseInput.focus();
+});
 
 toggleLicense?.addEventListener('click', () => {
     const isHidden = licenseInput.type === 'password';
@@ -66,39 +76,72 @@ toggleLicense?.addEventListener('click', () => {
     toggleLicense.textContent = isHidden ? '🙈' : '👁️';
 });
 
+async function getDeviceId() {
+    const getId = window.electronAPI?.getDeviceId;
+    return getId ? await getId() : null;
+}
+
 async function validateLicense() {
     const key = (licenseInput.value || '').trim();
     if (!key) {
-        showLicenseError('License key required');
+        setLicenseStatus('');
         return false;
     }
+    setLicenseStatus('Validating license...', 'pending');
+
+    const deviceId = await getDeviceId();
+    if (!deviceId) {
+        setLicenseStatus('Unable to prepare device ID', 'error');
+        licenseValidated = false;
+        return false;
+    }
+
     localStorage.setItem('licenseKey', key);
     try {
         const res = await fetch(VALIDATE_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product_key: key, device_id: machineId })
+            body: JSON.stringify({ product_key: key, device_id: deviceId })
         });
         const data = await res.json().catch(() => ({}));
         const ok = res.ok && (data === true || data.valid === true || data.success === true);
         if (!ok) {
             showLicenseError(data.error || 'License validation failed');
+            licenseValidated = false;
         } else {
             hideLicenseError();
+            setLicenseStatus('License key valid', 'success');
+            licenseValidated = true;
         }
         return ok;
     } catch (err) {
-        showLicenseError(err.message || 'License validation failed');
+        const msg = err.message || 'License validation failed';
+        showLicenseError(msg);
+        licenseValidated = false;
         return false;
     }
 }
 
+let licenseValidated = false;
 const storedKey = localStorage.getItem('licenseKey');
 if (storedKey) {
     licenseInput.value = storedKey;
-    validateLicense();
 }
-licenseInput.addEventListener('change', () => {
+licenseInput.addEventListener('input', () => {
+    licenseValidated = false;
+    setLicenseStatus('');
+});
+document.addEventListener('focusin', (e) => {
+    if (skipNextValidation) {
+        skipNextValidation = false;
+        return;
+    }
+    if (e.target !== licenseInput && !licenseValidated && licenseInput.value.trim()) {
+        validateLicense();
+    }
+});
+
+validateLicenseBtn?.addEventListener('click', () => {
     validateLicense();
 });
 
@@ -138,7 +181,13 @@ function genId(name='tpl') {
 }
 
 async function populateTemplates() {
-  templateList = await window.templates.list();
+  if (!window.templates) return;
+  try {
+    templateList = await window.templates.list();
+  } catch (err) {
+    console.error('Template list failed', err);
+    templateList = [];
+  }
   const prev = templateSelect.value;
   templateSelect.innerHTML = '<option value="">— Select a template —</option>';
   templateList.forEach(t => {
@@ -168,6 +217,7 @@ templateSelect?.addEventListener('change', () => {
 });
 
 saveNewBtn?.addEventListener('click', async () => {
+  if (!window.templates?.save) return alert('Templates unavailable.');
   const name = (templateNameInput.value || '').trim();
   const body = (messageBox.value || '').trim();
   if (!name) return alert('Enter a template name.');
@@ -186,6 +236,7 @@ saveNewBtn?.addEventListener('click', async () => {
 });
 
 saveUpdateBtn?.addEventListener('click', async () => {
+  if (!window.templates?.save) return alert('Templates unavailable.');
   const sel = templateSelect.selectedOptions[0];
   if (!sel) return;
   const idOrName = sel.value;
@@ -209,6 +260,7 @@ saveUpdateBtn?.addEventListener('click', async () => {
 });
 
 deleteBtn?.addEventListener('click', async () => {
+  if (!window.templates?.remove) return alert('Templates unavailable.');
   const sel = templateSelect.selectedOptions[0];
   if (!sel) return;
   if (!confirm('Delete this template?')) return;
@@ -222,9 +274,9 @@ deleteBtn?.addEventListener('click', async () => {
   }
 });
 
-reloadBtn?.addEventListener('click', populateTemplates);
-window.templates.onUpdated(populateTemplates);
-document.addEventListener('DOMContentLoaded', populateTemplates);
+reloadBtn?.addEventListener('click', () => populateTemplates());
+window.templates?.onUpdated?.(populateTemplates);
+document.addEventListener('DOMContentLoaded', () => populateTemplates());
 
 document.addEventListener('keydown', (e) => {
   const meta = e.ctrlKey || e.metaKey;
@@ -351,9 +403,14 @@ toggleCleaner.addEventListener('click', () => {
     }
 });
 
-selectExcel.addEventListener('click', async () => {
-    countryCode = document.getElementById('countryCode').value.trim().replace(/[^0-9]/g, '');
-    if (!countryCode) { alert("Enter valid country code"); return; }
+async function selectExcelFile() {
+    countryCode = document.getElementById('countryCode')
+        .value.trim()
+        .replace(/[^0-9]/g, '');
+    if (!countryCode) {
+        alert('Enter valid country code');
+        return;
+    }
     excelPath = await window.electronAPI.selectFile('excel');
     if (!excelPath) return;
     document.getElementById('excelPath').innerText = excelPath;
@@ -362,7 +419,7 @@ selectExcel.addEventListener('click', async () => {
     checkReady();
     resetProgressUI(0);
     // logOutput.textContent = '';
-});
+}
 
 selectPDF.addEventListener('click', async () => {
     pdfPath = await window.electronAPI.selectFile('pdf');
@@ -394,11 +451,11 @@ dropZone.addEventListener('drop', (e) => {
 dropZone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        selectExcel.click();
+        selectExcelFile();
     }
 });
 
-dropZone.addEventListener('click', () => selectExcel.click());
+dropZone.addEventListener('click', selectExcelFile);
 
 async function handleDroppedFiles(files) {
     let excelHandled = false;

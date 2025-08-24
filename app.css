@@ -150,6 +150,7 @@ body {
 
 input[type="text"], input[type="number"], input[type="password"], textarea {
   width: 100%;
+  box-sizing: border-box;
   padding: 15px 18px;
   margin-top: 10px;
   border: 1px solid var(--border);
@@ -227,6 +228,26 @@ button:before {
   display: flex;
   gap: 5px;
   margin-top: 5px;
+}
+
+.template-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.mode-options {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.template-actions button {
+  flex: 1;
+  margin-top: 0;
+  width: auto;
 }
 
 button:disabled {
@@ -445,10 +466,42 @@ progress::-webkit-progress-value {
 
 .password-wrapper {
   position: relative;
+  flex: 1;
 }
 
 .password-wrapper input {
+  width: 100%;
   padding-right: 40px;
+}
+
+.license-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#validateLicenseBtn {
+  width: auto;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.license-status {
+  margin-top: 6px;
+  font-size: 14px;
+  min-height: 1em;
+}
+
+.license-status.success {
+  color: #4caf50;
+}
+
+.license-status.error {
+  color: #ff4d4d;
+}
+
+.license-status.pending {
+  color: var(--muted);
 }
 
 .toggle-visibility {
