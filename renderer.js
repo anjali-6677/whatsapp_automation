@@ -11,7 +11,6 @@ const toggleLicense = document.getElementById('toggleLicense');
 const licenseStatus = document.getElementById('licenseStatus');
 const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
 
-const selectExcel = document.getElementById('selectExcel');
 const selectPDF = document.getElementById('selectPDF');
 const selectMedia = document.getElementById('selectMedia');
 const startButton = document.getElementById('startButton');
@@ -399,9 +398,14 @@ toggleCleaner.addEventListener('click', () => {
     }
 });
 
-selectExcel.addEventListener('click', async () => {
-    countryCode = document.getElementById('countryCode').value.trim().replace(/[^0-9]/g, '');
-    if (!countryCode) { alert("Enter valid country code"); return; }
+async function selectExcelFile() {
+    countryCode = document.getElementById('countryCode')
+        .value.trim()
+        .replace(/[^0-9]/g, '');
+    if (!countryCode) {
+        alert('Enter valid country code');
+        return;
+    }
     excelPath = await window.electronAPI.selectFile('excel');
     if (!excelPath) return;
     document.getElementById('excelPath').innerText = excelPath;
@@ -410,7 +414,7 @@ selectExcel.addEventListener('click', async () => {
     checkReady();
     resetProgressUI(0);
     // logOutput.textContent = '';
-});
+}
 
 selectPDF.addEventListener('click', async () => {
     pdfPath = await window.electronAPI.selectFile('pdf');
@@ -442,11 +446,11 @@ dropZone.addEventListener('drop', (e) => {
 dropZone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        selectExcel.click();
+        selectExcelFile();
     }
 });
 
-dropZone.addEventListener('click', () => selectExcel.click());
+dropZone.addEventListener('click', selectExcelFile);
 
 async function handleDroppedFiles(files) {
     let excelHandled = false;
