@@ -476,20 +476,14 @@ progress::-webkit-progress-value {
 
 .license-row {
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 8px;
 }
 
 #validateLicenseBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: auto;
   margin: 0;
-  padding: 0 20px;
-  height: 100%;
   white-space: nowrap;
-  border-radius: 4px;
 }
 
 .license-status {
