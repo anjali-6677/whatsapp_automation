@@ -230,6 +230,18 @@ button:before {
   margin-top: 5px;
 }
 
+.template-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.template-actions button {
+  flex: 1;
+  margin-top: 0;
+  width: auto;
+}
+
 button:disabled {
   background: var(--muted);
   cursor: not-allowed;
