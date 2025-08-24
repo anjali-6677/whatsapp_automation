@@ -466,11 +466,24 @@ progress::-webkit-progress-value {
 
 .password-wrapper {
   position: relative;
-  width: 100%;
+  flex: 1;
 }
 
 .password-wrapper input {
+  width: 100%;
   padding-right: 40px;
+}
+
+.license-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#validateLicenseBtn {
+  width: auto;
+  margin-top: 0;
+  padding: 8px 16px;
 }
 
 .license-status {

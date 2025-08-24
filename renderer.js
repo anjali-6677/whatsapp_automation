@@ -9,6 +9,7 @@ const licenseErrorMsg = document.getElementById('licenseErrorMsg');
 const licenseCloseBtn = document.getElementById('licenseCloseBtn');
 const toggleLicense = document.getElementById('toggleLicense');
 const licenseStatus = document.getElementById('licenseStatus');
+const validateLicenseBtn = document.getElementById('validateLicenseBtn');
 const VALIDATE_URL = 'https://wa-automation-api.flutebyte.in/validate';
 
 const selectPDF = document.getElementById('selectPDF');
@@ -138,6 +139,10 @@ document.addEventListener('focusin', (e) => {
     if (e.target !== licenseInput && !licenseValidated && licenseInput.value.trim()) {
         validateLicense();
     }
+});
+
+validateLicenseBtn?.addEventListener('click', () => {
+    validateLicense();
 });
 
 function applyTheme(theme) {
