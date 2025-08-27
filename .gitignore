@@ -1,3 +1,9 @@
 /node_modules
 .wwebjs_*
 
+/dist
+
+# Local build icons
+build/icon.ico
+build/icon.icns
+build/icon.png

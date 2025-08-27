@@ -5,7 +5,20 @@ const prompt = require('electron-prompt');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const xlsx = require('xlsx');
 const { randomUUID } = require('crypto');
-const { getPhoneField, normalizePhoneNumber } = require('./cleanNumbers');
+const { ensureMacPermissions } = require('./macPermissions');
+
+const isPortable = process.platform === 'win32' && !!process.env.PORTABLE_EXECUTABLE_DIR;
+if (isPortable) {
+    const portableDataDir = path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'userdata');
+    app.setPath('userData', portableDataDir);
+}
+let cleanNumbers;
+try {
+    cleanNumbers = require('./cleanNumbers');
+} catch {
+    cleanNumbers = require('./cleanData');
+}
+const { getPhoneField, normalizePhoneNumber } = cleanNumbers;
 const { personalizeMessage } = require('./personalizeMessage');
 const { getMappedValue, getMappedKey } = require('./getCompanyName');
 const cleanData = require('./cleanData');
@@ -249,6 +262,7 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+    ensureMacPermissions();
     deviceId = resolveDeviceId();
     ipcMain.handle('device-id', () => deviceId);
     console.log('[appData]', app.getPath('userData'));
