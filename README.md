@@ -229,15 +229,9 @@ Portable builds keep their settings in a `userdata/` folder next to the executab
 Update the app version via the `version` field in `package.json`.
 
 ### Windows builds
-- Add your app artwork as `build/icon.png` (1024x1024 recommended) and generate the Windows icon:
-  ```bash
-  npm run gen:icon
-  ```
-- Produce a portable executable (data stored beside the `.exe`) or the optional NSIS installer:
-  ```bash
-  npm run build:win:portable
-  npm run build:win:nsis
-  ```
+- Portable (no installer): `npm run build:win:portable` → output in `dist/`
+- Installer (NSIS): `npm run build:win:nsis`
+Tip: portable build stores data in `<app-folder>/userdata` when run on Windows.
 
 ### Build & Verify (macOS)
 ```bash
