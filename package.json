@@ -5,17 +5,100 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "jest"
+    "test": "jest",
+    "build:win:portable": "electron-builder --win portable --x64",
+    "build:win:nsis": "electron-builder --win nsis --x64",
+    "build:win": "npm run build:win:portable && npm run build:win:nsis",
+    "build:mac": "electron-builder --mac dmg",
+    "build:all": "electron-builder -m -w",
+    "verify:pack": "node scripts/verify-pack.js",
+    "gen:icon": "node -e \"(async()=>{const fs=require('fs');const toIco=require('png-to-ico');const src='build/icon.png';const dst='build/icon.ico';if(!fs.existsSync(src)){console.error('Provide build/icon.png first');process.exit(1);}const buf=await toIco([src]);fs.writeFileSync(dst,buf);console.log('Wrote',dst);})();\""
   },
   "author": "Flutebyte Technologies",
   "dependencies": {
-    "electron": "36.5.0",
     "electron-prompt": "^1.7.0",
     "qrcode-terminal": "^0.12.0",
     "whatsapp-web.js": "^1.23.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "jest": "30.0.2"
+    "asar": "^3.2.0",
+    "electron": "36.5.0",
+    "electron-builder": "^26.0.12",
+    "jest": "30.0.2",
+    "png-to-ico": "^3.0.1"
+  },
+  "build": {
+    "appId": "com.flutebyte.whatsapp-automation",
+    "productName": "WhatsApp Automation",
+    "artifactName": "WA-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "**/*",
+      "!dist/**"
+    ],
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "extraMetadata": {
+      "main": "main.js"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "background": null,
+      "icon": "build/icon.icns",
+      "iconSize": 128,
+      "contents": [
+        {
+          "x": 140,
+          "y": 120,
+          "type": "file"
+        },
+        {
+          "x": 380,
+          "y": 120,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "WA-${version}-portable-${arch}.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "afterSign": "build/afterSign.js"
   }
 }

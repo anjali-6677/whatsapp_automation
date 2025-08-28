@@ -1,47 +1,11 @@
-function normalizePhoneNumber(raw, countryCode) {
-  if (!raw) return '';
+// cleanNumbers.js — compatibility shim for packaged builds
+// Some parts of the app require('./cleanNumbers'), but the implementation lives in cleanData.js.
+// Re-export the relevant function(s) so both dev and packaged builds work.
 
-  countryCode = String(countryCode).replace(/[^0-9]/g, '');
+const cleanData = require('./cleanData');
 
-  // Remove spaces, dashes and parentheses
-  let clean = String(raw).replace(/[\s\-\(\)]/g, '');
-
-  // Strip leading '+'
-  if (clean.startsWith('+')) {
-    clean = clean.substring(1);
-  }
-
-  // Strip leading '00'
-  if (clean.startsWith('00')) {
-    clean = clean.substring(2);
-  }
-
-  // Already has the country code
-  if (clean.startsWith(countryCode)) {
-    return clean;
-  }
-
-  // Remove leading zero when present
-  if (clean.startsWith('0')) {
-    return countryCode + clean.substring(1);
-  }
-
-  // Default: prepend country code
-  return countryCode + clean;
-}
-
-function getPhoneField(row) {
-  const keys = Object.keys(row);
-  for (const key of keys) {
-    if (/phone|mobile|whatsapp/i.test(key)) {
-      return row[key];
-    }
-  }
-  return null;
-}
-
-function cleanNumbers(data, countryCode) {
-  return data.map(row => normalizePhoneNumber(getPhoneField(row), countryCode));
-}
-
-module.exports = { cleanNumbers, normalizePhoneNumber, getPhoneField };
+module.exports = {
+  cleanNumbers: cleanData.cleanNumbers,
+  normalizePhoneNumber: cleanData.normalizePhoneNumber,
+  getPhoneField: cleanData.getPhoneField
+};

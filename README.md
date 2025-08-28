@@ -196,37 +196,61 @@ root/
 
 ---
 
-## 📦 Packaging (optional)
+## 📦 Packaging (.exe & .dmg) — electron-builder
 
-If you add **electron-builder** (recommended):
+### Prerequisites
+- macOS: Xcode Command Line Tools; Apple ID & app-specific password if notarizing
+- Windows: none on Windows; on macOS install `wine` (e.g., `brew install --cask wineskin`) to cross-build
 
+### OS constraints
+- macOS `.dmg` must be built on macOS for signing/notarization
+- Windows `.exe` can be built on Windows or macOS with `wine`; signing requires a Windows code-signing certificate or service
+
+### How to build
 ```bash
-npm install --save-dev electron-builder
+# macOS -> DMG
+npm run build:mac
+
+# Windows -> portable EXE (recommended)
+npm run build:win:portable
+
+# Optional Windows installer
+npm run build:win:nsis
+
+# Build both Windows artifacts
+npm run build:win
+
+# Build both platforms (on respective OS)
+npm run build:all
 ```
 
-Add to `package.json`:
+Portable builds keep their settings in a `userdata/` folder next to the executable.
 
-```json
-{
-  "scripts": {
-    "dist": "electron-builder"
-  },
-  "build": {
-    "appId": "com.flutebyte.whatsapp.automation",
-    "mac": { "target": "dmg" },
-    "win": { "target": "nsis" },
-    "linux": { "target": "AppImage" }
-  }
-}
-```
+Update the app version via the `version` field in `package.json`.
 
-Build:
+### Windows builds
+- Portable (no installer): `npm run build:win:portable` → output in `dist/`
+- Installer (NSIS): `npm run build:win:nsis`
+Tip: portable build stores data in `<app-folder>/userdata` when run on Windows.
 
+### Build & Verify (macOS)
 ```bash
-npm run dist
+rm -rf dist
+npm run build:mac
+npm run verify:pack
 ```
 
-> If you don’t use electron-builder yet, ignore this section or replace with your packager steps.
+If `verify:pack` fails, it will print which files were missing from `app.asar`.
+The compatibility shim `cleanNumbers.js` prevents runtime crashes if any code still requires `./cleanNumbers`.
+
+### macOS Permissions
+The app needs several privacy permissions on macOS to control other apps reliably:
+
+- **Accessibility** – required for simulated input.
+- **Input Monitoring** – needed if the app reads keystrokes.
+- **Automation** – allows sending AppleEvents to other apps.
+
+On first launch the app will prompt for these. If prompts do not appear, open **System Settings → Privacy & Security** and grant the permissions manually.
 
 ---
 
