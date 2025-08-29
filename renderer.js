@@ -46,6 +46,91 @@ let excelPath = '', pdfPath = '', mediaPath = '', countryCode = '';
 let cleanFilePath = '', cleanedPath = '';
 let cleanerInitialized = false;
 
+// ==== Pause State (non-breaking) ====
+let pauseUntil = 0;          // epoch ms; 0 = not paused
+let countdownTimerId = null; // interval handle
+
+const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+
+function formatRemaining(ms) {
+  if (ms < 0) ms = 0;
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}m ${r}s`;
+}
+
+function showCountdown(remainingMs) {
+  const el = document.getElementById('pauseCountdown');
+  if (!el) return;
+  el.style.display = 'block';
+  el.textContent = `Paused • resumes in ${formatRemaining(remainingMs)}`;
+}
+
+function hideCountdown() {
+  const el = document.getElementById('pauseCountdown');
+  if (!el) return;
+  el.style.display = 'none';
+  el.textContent = '';
+}
+
+function showResumeButton() {
+  const b = document.getElementById('resumeNowBtn');
+  if (b) b.style.display = 'block';
+}
+
+function hideResumeButton() {
+  const b = document.getElementById('resumeNowBtn');
+  if (b) b.style.display = 'none';
+}
+
+function clearPauseNow() {
+  pauseUntil = 0;
+  if (countdownTimerId) { clearInterval(countdownTimerId); countdownTimerId = null; }
+  hideCountdown();
+  hideResumeButton();
+  window.electronAPI?.clearPause?.();
+}
+
+function applyPause(minutes) {
+  // -1 means no pause at all
+  if (Number(minutes) === -1) {
+    clearPauseNow();
+    return;
+  }
+
+  const mins = Math.max(0, Number(minutes) || 0);
+  pauseUntil = Date.now() + mins * 60_000;
+  window.electronAPI?.setPause?.(mins);
+
+  if (countdownTimerId) clearInterval(countdownTimerId);
+  countdownTimerId = setInterval(() => {
+    const remaining = pauseUntil - Date.now();
+    if (remaining <= 0) {
+      clearInterval(countdownTimerId);
+      countdownTimerId = null;
+      hideCountdown();
+      hideResumeButton();
+    } else {
+      showCountdown(remaining);
+      showResumeButton();
+    }
+  }, 250);
+
+  showCountdown(pauseUntil - Date.now());
+  showResumeButton();
+}
+
+// Cooperative wait (used only if a renderer loop needs it)
+async function waitIfPaused() {
+  while (pauseUntil && Date.now() < pauseUntil) {
+    showCountdown(pauseUntil - Date.now());
+    await sleep(500);
+  }
+  hideCountdown();
+  hideResumeButton();
+}
+
 function showLicenseError(msg) {
     licenseOverlay.style.display = 'flex';
     if (msg && licenseErrorMsg) licenseErrorMsg.textContent = msg;
@@ -277,6 +362,42 @@ deleteBtn?.addEventListener('click', async () => {
 reloadBtn?.addEventListener('click', () => populateTemplates());
 window.templates?.onUpdated?.(populateTemplates);
 document.addEventListener('DOMContentLoaded', () => populateTemplates());
+
+// Pause controls init (idempotent)
+document.addEventListener('DOMContentLoaded', () => {
+  const pauseBtn = document.getElementById('pauseBtn');
+  const pauseInput = document.getElementById('pauseMinutes');
+  const resumeBtn = document.getElementById('resumeNowBtn');
+
+  if (pauseBtn && pauseInput) {
+    pauseBtn.addEventListener('click', () => {
+      const val = parseInt(pauseInput.value, 10);
+      applyPause(isNaN(val) ? -1 : val);
+    });
+    pauseInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const val = parseInt(pauseInput.value, 10);
+        applyPause(isNaN(val) ? -1 : val);
+      }
+    });
+  }
+
+  if (resumeBtn) {
+    resumeBtn.addEventListener('click', clearPauseNow);
+  }
+
+  // Optional: Ctrl/Cmd+R while paused resumes instead of reloading
+  document.addEventListener('keydown', (e) => {
+    const isMac = navigator.platform.toUpperCase().includes('MAC');
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'r') {
+      if (pauseUntil && Date.now() < pauseUntil) {
+        e.preventDefault();
+        clearPauseNow();
+      }
+    }
+  });
+});
 
 document.addEventListener('keydown', (e) => {
   const meta = e.ctrlKey || e.metaKey;

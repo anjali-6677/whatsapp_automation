@@ -152,6 +152,7 @@ let contactsRows = [];
 let modes = { preview: false, checkOnly: false };
 let templateMgr, templates = [];
 let availabilityCache;
+let pauseUntilMs = 0; // pause end timestamp in ms, 0 = no pause
 
 process.on('unhandledRejection', (reason) => {
     const msg = (reason && reason.message) ? reason.message : String(reason);
@@ -272,6 +273,23 @@ app.whenReady().then(async () => {
     createWindow();
     await selectProfile();
     await selectBrowser();
+});
+
+// Pause control IPC (non-breaking additions)
+ipcMain.handle('pause:set', async (_e, minutes) => {
+    const mins = Number(minutes);
+    if (mins === -1) {
+        pauseUntilMs = 0;
+    } else {
+        const m = Math.max(0, Number.isFinite(mins) ? mins : 0);
+        pauseUntilMs = Date.now() + m * 60_000;
+    }
+    return { ok: true, until: pauseUntilMs };
+});
+
+ipcMain.handle('pause:clear', async () => {
+    pauseUntilMs = 0;
+    return { ok: true };
 });
 
 ipcMain.handle('select-file', async (event, type) => {
@@ -546,6 +564,14 @@ ipcMain.on(
             if (stopRequested) {
                 event.sender.send('log', '⏹️ Automation stopped by user.');
                 break;
+            }
+            // Cooperative pause between messages
+            while (pauseUntilMs && Date.now() < pauseUntilMs && !stopRequested) {
+                const remaining = Math.max(0, pauseUntilMs - Date.now());
+                const m = Math.floor(remaining / 60000);
+                const s = Math.floor((remaining / 1000) % 60);
+                event.sender.send('log', `⏸ Paused • resumes in ${m}m ${s}s`);
+                await sleep(500);
             }
             const personalizedMessage = messageText ? personalizeMessage(contact, messageText) : '';
             const phoneRaw = getPhoneField(contact);

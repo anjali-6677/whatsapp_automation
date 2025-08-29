@@ -103,6 +103,21 @@
         <input type="number" id="maxDelay" value="10" placeholder="Max">
       </div>
 
+      <!-- Pause Controls (non-breaking addition) -->
+      <div class="delay-section" id="pauseControls">
+        <label class="icon-label" for="pauseMinutes">
+          <img src="https://img.icons8.com/ios-glyphs/30/pause--v1.png" alt="pause" />
+          Pause (minutes)
+        </label>
+        <input type="number" id="pauseMinutes" value="-1" step="1" min="-1" aria-label="Pause minutes">
+        <button id="pauseBtn" title="Apply pause">Pause</button>
+      </div>
+
+      <div class="progress-section">
+        <div id="pauseCountdown" class="eta" style="display:none;">Pausing…</div>
+        <button id="resumeNowBtn" style="display:none;">Resume now</button>
+      </div>
+
       <label>🚦 Send Limit (successful sends)</label>
       <input type="number" id="sendLimit" value="100" min="1" placeholder="e.g., 100">
 

@@ -35,7 +35,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onProgress: (callback) => ipcRenderer.on('progress', (event, processed, total) => callback(processed, total)),
     stopAutomation: () => ipcRenderer.send('stop-automation'),
     onAutomationEnd: (callback) => ipcRenderer.on('automation-end', callback),
-    onCleanSummary: (cb) => ipcRenderer.on('clean-data-summary', (e, s) => cb(s))
+    onCleanSummary: (cb) => ipcRenderer.on('clean-data-summary', (e, s) => cb(s)),
+    // Pause controls (non-breaking additions)
+    setPause: (minutes) => ipcRenderer.invoke('pause:set', minutes),
+    clearPause: () => ipcRenderer.invoke('pause:clear')
 });
 
 contextBridge.exposeInMainWorld('templates', {
