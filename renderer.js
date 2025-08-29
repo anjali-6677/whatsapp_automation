@@ -774,3 +774,50 @@ window.electronAPI.onAutomationEnd(() => {
         etaText.textContent = 'ETA: done';
     }
 });
+
+// BEGIN PATCH: lazy-renderer-extras (idempotent)
+(function setupIdleLoad() {
+  if (window.__idleExtrasLoaded) return;
+  window.__idleExtrasLoaded = true;
+  const idle = window.requestIdleCallback || function (cb) { setTimeout(cb, 300); };
+  idle(() => {
+    // Place any noncritical imports here if needed in future
+    // Example: import('./heavy-helpers.js').catch(()=>{});
+  });
+})();
+// END PATCH
+
+// BEGIN PATCH: remove-booting-after-first-paint
+(function fastBootOnce(){
+  if (window.__bootMaskHandled) return;
+  window.__bootMaskHandled = true;
+
+  function clearBootMask() {
+    const b = document.body;
+    if (b && b.classList && b.classList.contains('booting')) {
+      b.classList.remove('booting');
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        clearBootMask();
+      });
+    });
+  });
+})();
+// END PATCH
+
+// BEGIN PATCH: optional-boot-marks
+(function bootMarks(){
+  const log = (msg) => {
+    const t = Math.round(performance.now());
+    const el = document.getElementById('logOutput');
+    if (el) el.textContent += `[boot] ${msg}: ${t}ms\n`;
+    console.log(`[boot] ${msg}: ${t}ms`);
+  };
+  window.addEventListener('DOMContentLoaded', () => log('DOMContentLoaded'));
+  window.addEventListener('load', () => log('window.load'));
+})();
+// END PATCH

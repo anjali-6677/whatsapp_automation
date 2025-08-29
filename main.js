@@ -1,9 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 const path = require('path');
 const fs = require('fs');
 const prompt = require('electron-prompt');
-const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
-const xlsx = require('xlsx');
+// whatsapp-web.js will be lazy-required at usage sites
 const { randomUUID } = require('crypto');
 const { ensureMacPermissions } = require('./macPermissions');
 
@@ -153,6 +153,7 @@ let modes = { preview: false, checkOnly: false };
 let templateMgr, templates = [];
 let availabilityCache;
 let pauseUntilMs = 0; // pause end timestamp in ms, 0 = no pause
+let splash; // splash window handle
 
 process.on('unhandledRejection', (reason) => {
     const msg = (reason && reason.message) ? reason.message : String(reason);
@@ -246,10 +247,25 @@ async function selectBrowser() {
     }
 }
 
-function createWindow() {
+function createSplash() {
+    if (splash && !splash.isDestroyed()) return splash;
+    splash = new BrowserWindow({
+        width: 380, height: 240, frame: false, transparent: true,
+        alwaysOnTop: true, resizable: false, show: true,
+        backgroundColor: '#00000000'
+    });
+    splash.loadFile('splash.html');
+    return splash;
+}
+
+function createMainWindow() {
+    // Ensure fast first paint: create hidden, show on ready-to-show
     mainWindow = new BrowserWindow({
         width: 950,
         height: 850,
+        show: false,
+        backgroundColor: '#0e0e0e',
+        paintWhenInitiallyHidden: true,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
@@ -258,19 +274,42 @@ function createWindow() {
             partition: 'persist:main'
         }
     });
+    if (!mainWindow._addedReadyToShowOnce) {
+        mainWindow.once('ready-to-show', () => {
+            try {
+                if (splash && !splash.isDestroyed()) splash.destroy();
+            } catch {}
+            try { mainWindow.show(); } catch {}
+        });
+        mainWindow._addedReadyToShowOnce = true;
+    }
+    // Safety: if load fails, still recover and show the main window
+    mainWindow.webContents.on('did-fail-load', () => {
+        try { if (splash && !splash.isDestroyed()) splash.close(); } catch {}
+        try { mainWindow.show(); } catch {}
+    });
     mainWindow.setMenu(null);
     mainWindow.loadFile('index.html');
 }
 
 app.whenReady().then(async () => {
+    // Show splash immediately; main window swaps in on first paint
+    createSplash();
+    createMainWindow();
     ensureMacPermissions();
     deviceId = resolveDeviceId();
     ipcMain.handle('device-id', () => deviceId);
     console.log('[appData]', app.getPath('userData'));
-    templateMgr = new TemplateManager(app.getPath('userData'));
-    templates = templateMgr.load();
-    availabilityCache = new AvailabilityCache(app.getPath('userData'));
-    createWindow();
+
+    // Defer heavier synchronous setup to next tick for faster first paint
+    setImmediate(() => {
+        try {
+            templateMgr = new TemplateManager(app.getPath('userData'));
+            templates = templateMgr.load();
+            availabilityCache = new AvailabilityCache(app.getPath('userData'));
+        } catch {}
+    });
+
     await selectProfile();
     await selectBrowser();
 });
@@ -315,6 +354,7 @@ ipcMain.handle('select-file', async (event, type) => {
 
 ipcMain.handle('clean-excel', async (event, excelPath, countryCode) => {
     try {
+        const xlsx = require('xlsx'); // lazy load: heavy only when needed
         countryCode = String(countryCode).replace(/[^0-9]/g, '');
         const baseDir = path.dirname(excelPath);
         if (!currentRunDir) currentRunDir = makeRunDir(baseDir);
@@ -389,6 +429,7 @@ ipcMain.handle('clean-data', async (event, filePath, white, black, prioritize) =
 
 ipcMain.handle('load-cleaned-data', async (event, cleanedPath) => {
     try {
+        const xlsx = require('xlsx'); // lazy load
         const wb = xlsx.readFile(cleanedPath);
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const data = xlsx.utils.sheet_to_json(sheet, { defval: '' });
@@ -539,6 +580,7 @@ ipcMain.on(
   const NOT_ON_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
   const clientId = sanitizeClientId(profileName);
+  const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
   const auth = new LocalAuth({
       clientId,
       dataPath: SESSION_ROOT,
@@ -547,7 +589,9 @@ ipcMain.on(
       headless: false,
       args: ['--no-sandbox'], // LocalAuth manages its own Chromium profile
   };
-  if (browserChoice === 'chrome' && browserExecPath) {
+  if (process.env.WHATSAPP_BROWSER_PATH) {
+      puppeteerConfig.executablePath = process.env.WHATSAPP_BROWSER_PATH;
+  } else if (browserChoice === 'chrome' && browserExecPath) {
       puppeteerConfig.executablePath = browserExecPath;
   }
   const client = new Client({
@@ -725,6 +769,7 @@ ipcMain.on(
         if (!stopRequested && !limitReached) {
             event.sender.send('log', '✅ All messages processed.');
         }
+        const xlsx = require('xlsx'); // lazy load for result write
         const resultSheet = xlsx.utils.json_to_sheet(results);
         const resultWb = xlsx.utils.book_new();
         xlsx.utils.book_append_sheet(resultWb, resultSheet, 'Results');

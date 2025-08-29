@@ -6,13 +6,17 @@
   <title>WhatsApp Automation – Flutebyte Tech.</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
+<!-- BEGIN PATCH: boot-class -->
+<body class="booting">
+<!-- END PATCH: boot-class -->
 
   <div class="container">
     <div class="header">
       <p class="sub-animate" style="text-align: center;">
         <a href="https://flutebyte.com" target="_blank">
-    <img src="flutebyte logo.png" alt="Flutebyte Logo" style="height: 50px;">
+    <!-- BEGIN PATCH: lazy-logo -->
+    <img src="flutebyte logo.png" alt="Flutebyte Logo" style="height: 50px;" loading="lazy">
+    <!-- END PATCH: lazy-logo -->
         </a>
     <br>
       </p>
@@ -105,10 +109,14 @@
 
       <!-- Pause Controls (non-breaking addition) -->
       <div class="delay-section" id="pauseControls">
+        <!-- BEGIN PATCH: inline-pause-icon -->
         <label class="icon-label" for="pauseMinutes">
-          <img src="https://img.icons8.com/ios-glyphs/30/pause--v1.png" alt="pause" />
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 4h4v16H6zM14 4h4v16h-4z"></path>
+          </svg>
           Pause (minutes)
         </label>
+        <!-- END PATCH: inline-pause-icon -->
         <input type="number" id="pauseMinutes" value="-1" step="1" min="-1" aria-label="Pause minutes">
         <button id="pauseBtn" title="Apply pause">Pause</button>
       </div>

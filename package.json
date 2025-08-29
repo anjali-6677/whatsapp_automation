@@ -34,9 +34,26 @@
     "artifactName": "WA-${version}-${os}-${arch}.${ext}",
     "files": [
       "**/*",
-      "!dist/**"
+      "!dist/**",
+      "!**/.local-chromium/**",
+      "!**/puppeteer/.local-chromium/**",
+      "!**/node_modules/puppeteer/.local-chromium/**",
+      "!**/.cache/**",
+      "!.wwebjs_auth/**",
+      "!**/*.test.*",
+      "!**/__tests__/**",
+      "!**/*.map",
+      "!**/docs/**",
+      "!scripts/**",
+      "!**/node_modules/**/{test,__tests__,example,examples,benchmark}/**"
     ],
     "asar": true,
+    "asarUnpack": [
+      "node_modules/**/build/*.node"
+    ],
+    "compression": "store",
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
     "directories": {
       "output": "dist",
       "buildResources": "build"

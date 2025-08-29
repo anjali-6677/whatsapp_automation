@@ -87,7 +87,9 @@ body {
   opacity: 0.9;
 }
 
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@600&display=swap');
+/* BEGIN PATCH: disable-remote-font-import */
+/* @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@600&display=swap'); */
+/* END PATCH */
 
 .animate-text {
   position: relative;
@@ -543,3 +545,27 @@ progress::-webkit-progress-value {
   background: #e0e0e0;
 }
 
+
+/* BEGIN PATCH: fast-boot-visuals */
+body.booting .container {
+  /* Disable GPU-heavy effects during boot; restored after first paint */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+body.booting .animate-text,
+body.booting .sub-animate {
+  /* Pause fancy text/intro animations during boot only */
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* Virtualize heavy, below-the-fold areas without changing layout flow */
+.log-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 400px; /* reserve space cheaply */
+}
+/* END PATCH: fast-boot-visuals */
