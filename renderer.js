@@ -131,6 +131,37 @@ async function waitIfPaused() {
   hideResumeButton();
 }
 
+// ====== New Pause Mode State (non-breaking) ======
+let pauseMode = 'manual'; // 'manual' | 'auto'
+let successCount = 0;     // resets per run
+
+// Defaults; synced from UI at runtime
+let autoSuccessInterval = 25; // after how many successes to auto-pause
+let autoPauseMin = 2;         // minutes
+let autoPauseMax = 5;         // minutes
+
+function getRandomInt(min, max) {
+  min = Math.ceil(min);
+  max = Math.floor(max);
+  return Math.floor(Math.random() * (max - min + 1)) + min; // inclusive
+}
+
+// Call after incrementing successCount (only for success)
+function scheduleAutoPauseIfNeeded() {
+  if (pauseMode !== 'auto') return;
+  if (!autoSuccessInterval || autoSuccessInterval < 1) return;
+  if (successCount > 0 && successCount % autoSuccessInterval === 0) {
+    const a = Math.max(1, Number(autoPauseMin) || 1);
+    const b = Math.max(1, Number(autoPauseMax) || 1);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    const minutes = getRandomInt(lo, hi);
+    // Optional log in UI
+    try { logOutput.textContent += `Auto-pausing for ${minutes} minute(s) after ${successCount} successes…\n`; } catch {}
+    applyPause(minutes); // use existing countdown + resume behavior
+  }
+}
+
 function showLicenseError(msg) {
     licenseOverlay.style.display = 'flex';
     if (msg && licenseErrorMsg) licenseErrorMsg.textContent = msg;
@@ -397,6 +428,40 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
   });
+
+  // Pause mode wiring (idempotent)
+  const $ = (id) => document.getElementById(id);
+  const modeManual = $('pauseModeManual');
+  const modeAuto   = $('pauseModeAuto');
+  const autoCfg    = $('autoPauseConfig');
+
+  const syncAutoValues = () => {
+    autoSuccessInterval = Math.max(1, parseInt($('autoSuccessInterval')?.value ?? '25', 10) || 25);
+    autoPauseMin        = Math.max(1, parseInt($('autoPauseMin')?.value ?? '2', 10) || 2);
+    autoPauseMax        = Math.max(1, parseInt($('autoPauseMax')?.value ?? '5', 10) || 5);
+  };
+
+  if (modeManual && modeAuto && autoCfg) {
+    modeManual.addEventListener('change', () => {
+      if (modeManual.checked) {
+        pauseMode = 'manual';
+        autoCfg.style.display = 'none';
+      }
+    });
+
+    modeAuto.addEventListener('change', () => {
+      if (modeAuto.checked) {
+        pauseMode = 'auto';
+        autoCfg.style.display = 'flex';
+        syncAutoValues();
+      }
+    });
+
+    ['autoSuccessInterval','autoPauseMin','autoPauseMax'].forEach(id => {
+      const el = $(id);
+      if (el) el.addEventListener('input', syncAutoValues);
+    });
+  }
 });
 
 document.addEventListener('keydown', (e) => {
@@ -622,6 +687,7 @@ function checkReady() {
 }
 
 startButton.addEventListener('click', async () => {
+    successCount = 0; // reset per run
     if (!(await validateLicense())) {
         return;
     }
@@ -672,6 +738,16 @@ document.getElementById('message').addEventListener('input', checkReady);
 window.electronAPI.onLog((log) => {
     logOutput.textContent += log + "\n";
     logOutput.scrollTop = logOutput.scrollHeight;
+
+    // Count successes for auto-pause (avoid check-only)
+    try {
+      const isCheckOnly = !!checkOnlyCheckbox?.checked;
+      const isPreview   = !!previewCheckbox?.checked;
+      if (!isCheckOnly && !isPreview && /Server-ack/i.test(log)) {
+        successCount += 1;
+        scheduleAutoPauseIfNeeded();
+      }
+    } catch {}
 });
 
 window.electronAPI.onProgress((processed, total) => {

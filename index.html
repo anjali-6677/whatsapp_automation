@@ -113,6 +113,29 @@
         <button id="pauseBtn" title="Apply pause">Pause</button>
       </div>
 
+      <!-- Pause Mode (new, non-breaking) -->
+      <div class="mode-options" id="pauseModeRow">
+        <label class="icon-label">
+          <input type="radio" name="pauseMode" id="pauseModeManual" value="manual" checked>
+          Manual pause (minutes)
+        </label>
+        <label class="icon-label">
+          <input type="radio" name="pauseMode" id="pauseModeAuto" value="auto">
+          Auto-pause after successful sends
+        </label>
+      </div>
+
+      <!-- Auto-pause config (shown only if 'auto' selected) -->
+      <div class="delay-section" id="autoPauseConfig" style="display:none;">
+        <label class="icon-label" for="autoSuccessInterval">Every</label>
+        <input type="number" id="autoSuccessInterval" value="25" min="1" step="1" aria-label="Success interval">
+        <span>successful sends, pause for</span>
+        <input type="number" id="autoPauseMin" value="2" min="1" step="1" aria-label="Min minutes">
+        <span>to</span>
+        <input type="number" id="autoPauseMax" value="5" min="1" step="1" aria-label="Max minutes">
+        <span>minutes</span>
+      </div>
+
       <div class="progress-section">
         <div id="pauseCountdown" class="eta" style="display:none;">Pausing…</div>
         <button id="resumeNowBtn" style="display:none;">Resume now</button>
