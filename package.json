@@ -6,7 +6,8 @@
   "scripts": {
     "start": "electron .",
     "test": "jest",
-    "build:win:portable": "electron-builder --win portable --x64",
+    "prebuild:win:chromium": "npx @puppeteer/browsers install chrome@stable --platform=win64 --path node_modules/puppeteer/.local-chromium",
+    "build:win:portable": "npm run prebuild:win:chromium && electron-builder --win portable --x64",
     "build:win:nsis": "electron-builder --win nsis --x64",
     "build:win": "npm run build:win:portable && npm run build:win:nsis",
     "build:mac": "electron-builder --mac dmg",
@@ -50,6 +51,16 @@
     "asar": true,
     "asarUnpack": [
       "node_modules/**/build/*.node"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/puppeteer/.local-chromium",
+        "to": "local-chromium"
+      },
+      {
+        "from": "node_modules/puppeteer/.local-chromium/win*",
+        "to": "local-chromium"
+      }
     ],
     "compression": "store",
     "npmRebuild": false,

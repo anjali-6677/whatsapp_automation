@@ -29,6 +29,39 @@ const TemplateManager = require('./TemplateManager');
 const AvailabilityCache = require('./AvailabilityCache');
 const SESSION_ROOT = path.join(app.getPath('userData'), '.wwebjs_auth');
 
+// Helper utilities (idempotent additions)
+function exists(p){ try{ return p && fs.existsSync(p); } catch { return false; } }
+function getUserDataDir() {
+    try { return require('electron').app.getPath('userData'); } catch {}
+    try { return require('@electron/remote').app.getPath('userData'); } catch {}
+    const portable = process.env.PORTABLE_EXECUTABLE_DIR;
+    return path.join(portable || process.cwd(), 'UserData');
+}
+function findExecutablePath() {
+    const base = process.resourcesPath && path.join(process.resourcesPath, 'local-chromium');
+    if (base && exists(base)) {
+        try {
+            const editions = fs.readdirSync(base).filter(d=>d.startsWith('win'));
+            for (const ed of editions) {
+                const exe = path.join(base, ed, 'chrome-win', 'chrome.exe');
+                if (exists(exe)) return exe;
+            }
+        } catch {}
+    }
+    const PF    = process.env['PROGRAMFILES'] || 'C\\Program Files';
+    const PFx86 = process.env['PROGRAMFILES(X86)'] || 'C\\Program Files (x86)';
+    const LAPP  = process.env['LOCALAPPDATA'] || 'C\\Users\\%USERNAME%\\AppData\\Local';
+    const candidates = [
+        path.join(PF,   'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(PFx86,'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(LAPP, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(PF,   'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(PFx86,'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(LAPP, 'Google', 'Chrome', 'Application', 'chrome.exe')
+    ];
+    return candidates.find(exists) || null;
+}
+
 function resolveDeviceId() {
     const dir = app.getPath('userData');
     const file = path.join(dir, 'device-id.json');
@@ -581,19 +614,50 @@ ipcMain.on(
 
   const clientId = sanitizeClientId(profileName);
   const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+  const authDir = path.join(getUserDataDir(), 'wwebjs_auth');
+  try { fs.mkdirSync(authDir, { recursive: true }); } catch {}
+  console.log('[wa] auth dir:', authDir);
   const auth = new LocalAuth({
       clientId,
-      dataPath: SESSION_ROOT,
+      dataPath: authDir,
   });
   const puppeteerConfig = {
       headless: false,
-      args: ['--no-sandbox'], // LocalAuth manages its own Chromium profile
+      args: [
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-renderer-backgrounding',
+        '--disable-background-timer-throttling',
+        '--disable-features=CalculateNativeWinOcclusion'
+      ],
+      protocolTimeout: 180000,
   };
   if (process.env.WHATSAPP_BROWSER_PATH) {
       puppeteerConfig.executablePath = process.env.WHATSAPP_BROWSER_PATH;
   } else if (browserChoice === 'chrome' && browserExecPath) {
       puppeteerConfig.executablePath = browserExecPath;
   }
+  // Prefer packaged Chromium explicitly before generic fallback
+  if (!puppeteerConfig.executablePath) {
+      try {
+          const getPackagedChromium = require('./helpers/getPackagedChromium');
+          const packaged = getPackagedChromium();
+          if (packaged) puppeteerConfig.executablePath = packaged;
+      } catch {}
+  }
+  if (!puppeteerConfig.executablePath) {
+      const execPath = findExecutablePath();
+      if (execPath) puppeteerConfig.executablePath = execPath;
+  }
+  // Dedicated Chromium user-data-dir to avoid profile locks in portable
+  try {
+      const pptrDir = path.join(getUserDataDir(), 'chromium_profile');
+      fs.mkdirSync(pptrDir, { recursive: true });
+      if (!puppeteerConfig.args.some(a => /^--user-data-dir=/.test(a))) {
+          puppeteerConfig.args.push(`--user-data-dir=${pptrDir}`);
+      }
+  } catch {}
+  console.log('[wa] browser path:', puppeteerConfig.executablePath || 'puppeteer default');
   const client = new Client({
       authStrategy: auth,
       puppeteer: puppeteerConfig,
@@ -601,9 +665,14 @@ ipcMain.on(
   currentClient = client;
 
   client.removeAllListeners();
+  client.on('authenticated', () => { try { event.sender.send('log', '[wa] authenticated'); } catch {} });
+  client.on('auth_failure', (m) => { try { event.sender.send('log', `[wa] auth_failure: ${m || ''}`); } catch {} });
+  client.on('change_state', (s) => { try { event.sender.send('log', `[wa] state: ${s}`); } catch {} });
+  client.on('disconnected', (r) => { try { event.sender.send('log', `[wa] disconnected: ${r || ''}`); } catch {} });
   client.once('qr', () => event.sender.send('log', '⚠️ Scan QR Code in browser window'));
   client.once('ready', async () => {
       event.sender.send('log', '✅ WhatsApp Client is ready.');
+      try { await ensureReady(client, 120000); } catch (e) { try { event.sender.send('log', `⚠️ ensureReady: ${e.message}`); } catch {} }
       for (const contact of contacts) {
             if (stopRequested) {
                 event.sender.send('log', '⏹️ Automation stopped by user.');
@@ -802,6 +871,19 @@ const delayRandom = require('./delayRandom');
 
 function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
+}
+
+// Ready gate: wait until client reports CONNECTED
+async function ensureReady(client, timeoutMs = 120000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+        try {
+            const state = await client.getState();
+            if (state === 'CONNECTED') return true;
+        } catch {}
+        await sleep(500);
+    }
+    throw new Error('WhatsApp not connected — scan QR in the opened browser');
 }
 
 async function withRetry(fn, { tries = 3, baseDelayMs = 600 } = {}) {
