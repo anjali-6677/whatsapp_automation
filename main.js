@@ -1,5 +1,13 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
-app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
+// Reduce macOS occlusion/background throttling during automation
+try {
+  if (process.platform === 'darwin') {
+    app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+    app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  } else {
+    app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  }
+} catch {}
 const path = require('path');
 const fs = require('fs');
 const prompt = require('electron-prompt');
@@ -145,10 +153,21 @@ async function sendWithAck({ client, target, content, options, event, phoneRaw, 
     // 1) Queue message
     let msg;
     try {
-        msg = await _withRetry(() => client.sendMessage(targetJid, content, options));
+        msg = await _withRetry(() => client.sendMessage(targetJid, content, options), { tries: 10, baseDelayMs: 800 });
     } catch (e) {
-        event?.sender?.send?.('log', `❌ Send error for ${phoneRaw}: ${e.message || e}`);
-        return { sent: false, ack: ACK.ERROR };
+        const m = String((e && e.message) || e);
+        if (/getChat|getChats|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
+            try { await waitForWWebReady(client, 45000); } catch {}
+            try {
+                msg = await _withRetry(() => client.sendMessage(targetJid, content, options), { tries: 10, baseDelayMs: 1000 });
+            } catch (e2) {
+                event?.sender?.send?.('log', `❌ Send error for ${phoneRaw}: ${e2.message || e2}`);
+                return { sent: false, ack: ACK.ERROR };
+            }
+        } else {
+            event?.sender?.send?.('log', `❌ Send error for ${phoneRaw}: ${m}`);
+            return { sent: false, ack: ACK.ERROR };
+        }
     }
 
     const idStr = getIdString(msg);
@@ -657,10 +676,46 @@ ipcMain.on(
           puppeteerConfig.args.push(`--user-data-dir=${pptrDir}`);
       }
   } catch {}
+  // Optional: allow pinning a specific WhatsApp Web version via env
+  const pinnedWebVersion = (process.env.WEB_VERSION || '').trim();
+  // Optional: allow using a remote web cache via env WEB_ARCHIVE_URL (must include {version})
+  const webArchiveUrl = (process.env.WEB_ARCHIVE_URL || '').trim();
+  let webVersionConfig = {};
+  if (webArchiveUrl) {
+      webVersionConfig = { webVersion: pinnedWebVersion || undefined, webVersionCache: { type: 'remote', remotePath: webArchiveUrl, strict: false } };
+  } else if (pinnedWebVersion) {
+      // Use local cache; when version not present it will fetch live and persist
+      webVersionConfig = { webVersion: pinnedWebVersion, webVersionCache: { type: 'local', strict: false } };
+  } else {
+      // Default to local cache with non-strict behavior
+      webVersionConfig = { webVersionCache: { type: 'local', strict: false } };
+  }
+
+  // Optional: reset local web cache when env flag set
+  if (String(process.env.RESET_WWEBJS_CACHE) === '1') {
+      try {
+          const candidates = [
+              path.join(process.cwd(), '.wwebjs_cache'),
+              path.join(getUserDataDir(), '.wwebjs_cache')
+          ];
+          for (const dir of candidates) {
+              if (fs.existsSync(dir)) {
+                  fs.rmSync(dir, { recursive: true, force: true });
+              }
+          }
+          event?.sender?.send?.('log', '🧹 Cleared .wwebjs_cache by request');
+      } catch (e) {
+          event?.sender?.send?.('log', `⚠️ Failed to clear .wwebjs_cache: ${e.message}`);
+      }
+  }
+
   console.log('[wa] browser path:', puppeteerConfig.executablePath || 'puppeteer default');
+  if (pinnedWebVersion) console.log('[wa] pinned webVersion:', pinnedWebVersion);
+  if (webArchiveUrl) console.log('[wa] remote web cache:', webArchiveUrl);
   const client = new Client({
       authStrategy: auth,
       puppeteer: puppeteerConfig,
+      ...webVersionConfig,
   });
   currentClient = client;
 
@@ -670,9 +725,19 @@ ipcMain.on(
   client.on('change_state', (s) => { try { event.sender.send('log', `[wa] state: ${s}`); } catch {} });
   client.on('disconnected', (r) => { try { event.sender.send('log', `[wa] disconnected: ${r || ''}`); } catch {} });
   client.once('qr', () => event.sender.send('log', '⚠️ Scan QR Code in browser window'));
-  client.once('ready', async () => {
+
+  let started = false;
+  const startAutomationAfterReady = async () => {
+      if (started) return; // guard against double-run
+      started = true;
       event.sender.send('log', '✅ WhatsApp Client is ready.');
-      try { await ensureReady(client, 120000); } catch (e) { try { event.sender.send('log', `⚠️ ensureReady: ${e.message}`); } catch {} }
+      // Ensure WWebJS payload is ready before first send to avoid getChat errors
+      try {
+          await waitForWWebReady(client, 60000);
+          try { event.sender.send('log', '[wa] injection ready'); } catch {}
+      } catch (e) {
+          try { event.sender.send('log', `⚠️ injection still warming up: ${e.message}. Proceeding with guarded retries…`); } catch {}
+      }
       for (const contact of contacts) {
             if (stopRequested) {
                 event.sender.send('log', '⏹️ Automation stopped by user.');
@@ -763,7 +828,7 @@ ipcMain.on(
                       isRegistered = !!cached.whatsapp;
                       if (cached.wid) widObj = { _serialized: cached.wid };
                   } else {
-                      widObj = await withRetry(() => client.getNumberId(sanitized));
+                      widObj = await withRetry(() => client.getNumberId(sanitized), { tries: 12, baseDelayMs: 800 });
                       isRegistered = Boolean(widObj);
                   }
                   availabilityCache.set(sanitized, { whatsapp: isRegistered, wid: widObj?._serialized });
@@ -775,7 +840,11 @@ ipcMain.on(
                       results.push(res);
                   } else {
                       const jid = widObj?._serialized || (sanitized + '@c.us');
-                      const targetJid = resolveTargetJid(modes.preview, client.info.wid._serialized, jid);
+                      let selfJid = await getSelfJidSafe(client, 10000);
+                      if (modes.preview && !selfJid) {
+                          try { event.sender.send('log', '⚠️ Preview skipped (self JID not ready); sending to contact.'); } catch {}
+                      }
+                      const targetJid = resolveTargetJid(modes.preview && !!selfJid, selfJid || jid, jid);
                       if (pdfPath) {
                           const pdf = MessageMedia.fromFilePath(pdfPath);
                           const { sent: ok, ack } = await sendWithAck({
@@ -863,8 +932,15 @@ ipcMain.on(
         try { await client.destroy(); } catch {}
         currentClient = null;
         currentRunDir = null;
-    });
+    };
+    client.once('ready', startAutomationAfterReady);
+    // Small delay on macOS to avoid early race with injection
+    if (process.platform === 'darwin') {
+        try { await sleep(2000); } catch {}
+    }
     client.initialize();
+    // Only proceed after the official 'ready' event fires.
+    // We intentionally avoid starting in CONNECTED-only fallback to prevent WWebJS getChats errors.
 });
 
 const delayRandom = require('./delayRandom');
@@ -873,17 +949,85 @@ function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
 }
 
-// Ready gate: wait until client reports CONNECTED
-async function ensureReady(client, timeoutMs = 120000) {
+// Safe wrapper: guard getChats until injection finishes
+async function safeGetChats(client) {
+    try {
+        const chats = await client.getChats();
+        if (!Array.isArray(chats)) return [];
+        return chats;
+    } catch (err) {
+        const m = String((err && err.message) || err);
+        // Suppress noisy logs while injection is still warming up
+        if (!/getChat|getChats|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
+            try { if (mainWindow?.webContents) mainWindow.webContents.send('log', `[wa] getChats failed: ${m}`); } catch {}
+        }
+        return null;
+    }
+}
+
+// Wait for whatsapp-web.js injection to be available in the page
+async function waitForWWebReady(client, timeoutMs = 120000) {
+    const t0 = Date.now();
+    let lastErr = null;
+    while (Date.now() - t0 < timeoutMs) {
+        let connected = false;
+        try { connected = (await client.getState().catch(() => null)) === 'CONNECTED'; } catch {}
+        if (!connected) { await sleep(300); continue; }
+        // Try a few signals of readiness
+        const chats = await safeGetChats(client);
+        if (Array.isArray(chats)) {
+            // If getChats no longer throws, injection is ready enough
+            return true;
+        }
+        const self = await getSelfJidSafe(client, 500);
+        if (self) return true;
+        await sleep(300);
+    }
+    throw lastErr || new Error('wwebjs-injection-timeout');
+}
+
+// Resolve current user's JID safely (handles versions where info.me or info.wid)
+async function getSelfJidSafe(client, timeoutMs = 10000) {
     const t0 = Date.now();
     while (Date.now() - t0 < timeoutMs) {
         try {
-            const state = await client.getState();
-            if (state === 'CONNECTED') return true;
+            const info = client && client.info ? client.info : null;
+            const v = (info && (info.wid || info.me)) || null;
+            const jid = v && (v._serialized || v);
+            if (jid) return jid;
         } catch {}
-        await sleep(500);
+        await sleep(250);
     }
-    throw new Error('WhatsApp not connected — scan QR in the opened browser');
+    return null;
+}
+
+// ---- WA ready with fallback (no AppleEvents required) ----
+function waitForWAReady(client, timeoutMs = 45000) {
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const onReady = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(t);
+            console.log('[wa] client ready');
+            resolve();
+        };
+        client.once('ready', onReady);
+        const t = setTimeout(async () => {
+            if (settled) return;
+            try {
+                const state = await client.getState().catch(() => null);
+                console.log('[wa] getState after timeout:', state);
+                if (state === 'CONNECTED') {
+                    settled = true;
+                    console.warn('[wa] proceeding with CONNECTED state (ready not emitted)');
+                    return resolve();
+                }
+            } catch {}
+            settled = true;
+            reject(new Error('wa-ready-timeout'));
+        }, timeoutMs);
+    });
 }
 
 async function withRetry(fn, { tries = 3, baseDelayMs = 600 } = {}) {
@@ -894,7 +1038,7 @@ async function withRetry(fn, { tries = 3, baseDelayMs = 600 } = {}) {
         } catch (err) {
             lastErr = err;
             const m = String((err && err.message) || err);
-            if (/Execution context was destroyed|WidFactory|navigation/i.test(m)) {
+            if (/Execution context was destroyed|WidFactory|navigation|getChat|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
                 await sleep(baseDelayMs * (i + 1));
                 continue;
             }
