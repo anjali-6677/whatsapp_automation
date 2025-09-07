@@ -39,6 +39,23 @@ const SESSION_ROOT = path.join(app.getPath('userData'), '.wwebjs_auth');
 
 // Helper utilities (idempotent additions)
 function exists(p){ try{ return p && fs.existsSync(p); } catch { return false; } }
+// Normalize a header key for internal matching (trim, strip BOM/ZW, unify separators, lowercase)
+function normalizeHeaderKey(k) {
+    if (typeof k !== 'string') return '';
+    const cleaned = k.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    return cleaned.toLowerCase().replace(/[\-\s]+/g, '_');
+}
+function attachNormalizedMap(row) {
+    try {
+        const norm = {};
+        for (const [key, val] of Object.entries(row || {})) {
+            const nk = normalizeHeaderKey(key);
+            if (nk) norm[nk] = val;
+        }
+        Object.defineProperty(row, '__norm', { value: norm, enumerable: false });
+    } catch {}
+    return row;
+}
 function getUserDataDir() {
     try { return require('electron').app.getPath('userData'); } catch {}
     try { return require('@electron/remote').app.getPath('userData'); } catch {}
@@ -440,14 +457,27 @@ ipcMain.handle('clean-excel', async (event, excelPath, countryCode) => {
                 'company_name',
                 'company-name'
             ]);
+            // Capture director_name using common aliases
+            row.director_name = getMappedValue(row, [
+                'director_name',
+                'directorName',
+                'director',
+                'director-name',
+                'director name'
+            ]);
             row.Notes = getMappedValue(row, ['Notes', 'notes']);
         }
 
-        contactsRows = data.map(r => ({
-            phone: (r.phone || '').toString().trim(),
-            companyName: (r.companyName || '').toString().trim(),
-            Notes: (r.Notes || '').toString().trim()
-        }));
+        contactsRows = data.map(r => {
+            const enriched = {
+                ...r,
+                phone: (r.phone || '').toString().trim(),
+                companyName: (r.companyName || '').toString().trim(),
+                Notes: (r.Notes || '').toString().trim(),
+                director_name: (r.director_name || '').toString().trim(),
+            };
+            return attachNormalizedMap(enriched);
+        });
 
         const newSheet = xlsx.utils.json_to_sheet(data);
         wb.Sheets[sheetName] = newSheet;
@@ -494,13 +524,25 @@ ipcMain.handle('load-cleaned-data', async (event, cleanedPath) => {
                 'company_name',
                 'company-name'
             ]);
+            row.director_name = getMappedValue(row, [
+                'director_name',
+                'directorName',
+                'director',
+                'director-name',
+                'director name'
+            ]);
             row.Notes = getMappedValue(row, ['Notes', 'notes']);
         }
-        contactsRows = data.map(r => ({
-            phone: (r.phone || '').toString().trim(),
-            companyName: (r.companyName || '').toString().trim(),
-            Notes: (r.Notes || '').toString().trim()
-        }));
+        contactsRows = data.map(r => {
+            const enriched = {
+                ...r,
+                phone: (r.phone || '').toString().trim(),
+                companyName: (r.companyName || '').toString().trim(),
+                Notes: (r.Notes || '').toString().trim(),
+                director_name: (r.director_name || '').toString().trim(),
+            };
+            return attachNormalizedMap(enriched);
+        });
     } catch {}
     return cleanedPath;
 });
@@ -668,12 +710,12 @@ ipcMain.on(
       const execPath = findExecutablePath();
       if (execPath) puppeteerConfig.executablePath = execPath;
   }
-  // Dedicated Chromium user-data-dir to avoid profile locks in portable
+  // Pre-clean any singleton locks in LocalAuth session dir to avoid chrome aborts
   try {
-      const pptrDir = path.join(getUserDataDir(), 'chromium_profile');
-      fs.mkdirSync(pptrDir, { recursive: true });
-      if (!puppeteerConfig.args.some(a => /^--user-data-dir=/.test(a))) {
-          puppeteerConfig.args.push(`--user-data-dir=${pptrDir}`);
+      const sessionDir = path.join(authDir, clientId ? `session-${clientId}` : 'session');
+      fs.mkdirSync(sessionDir, { recursive: true });
+      for (const f of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+          try { fs.rmSync(path.join(sessionDir, f), { force: true }); } catch {}
       }
   } catch {}
   // Optional: allow pinning a specific WhatsApp Web version via env

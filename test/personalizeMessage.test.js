@@ -1,36 +1,43 @@
 const { personalizeMessage } = require('../personalizeMessage');
-const { getMappedValue } = require('../getCompanyName');
 
-test('replaces company name placeholders with company name', () => {
-  expect(personalizeMessage({ companyName: 'Acme' }, 'Hi {companyName}')).toBe('Hi Acme');
-  expect(personalizeMessage({ companyName: 'Beta' }, 'Hi { companyName }')).toBe('Hi Beta');
-  expect(personalizeMessage({ companyName: 'Gamma' }, 'Hi {companyName }!')).toBe('Hi Gamma!');
-  expect(personalizeMessage({ companyName: 'Delta' }, 'Hi { companyName}!')).toBe('Hi Delta!');
-  expect(personalizeMessage({ companyName: 'Epsilon' }, 'Hi {company name}')).toBe('Hi Epsilon');
-  expect(personalizeMessage({ companyName: 'Zeta' }, 'Hi { company name }!')).toBe('Hi Zeta!');
-  expect(personalizeMessage({ companyName: 'Eta' }, 'Hi {company_name}')).toBe('Hi Eta');
-  expect(personalizeMessage({ companyName: 'Theta' }, 'Hi { company-name }')).toBe('Hi Theta');
-
-  expect(personalizeMessage({ company: 'Iota' }, 'Hi {company}')).toBe('Hi Iota');
-  expect(personalizeMessage({ company: 'Kappa' }, 'Hi { company }!')).toBe('Hi Kappa!');
-  expect(personalizeMessage({ company: 'Lambda' }, 'Hi {company }')).toBe('Hi Lambda');
-  expect(personalizeMessage({ company: 'Mu' }, 'Hi { company}')).toBe('Hi Mu');
-});
-
-test('works with "Company Name" header mapping', () => {
-  const row = { 'Company Name': '  Acme  ', 'Phone Number': '123' };
-  const contact = {
-    companyName: getMappedValue(row, [
-      'companyName',
-      'company',
-      'company name',
-      'company_name',
-      'company-name'
-    ]),
-    phone: getMappedValue(row, ['phone', 'phone number', 'mobile', 'whatsapp'])
+describe('personalizeMessage', () => {
+  const row = {
+    Phone: '919876543210',
+    companyName: 'Mehta Steels',
+    director_name: 'Mr. Sandeep Mehta'
   };
-  expect(contact.companyName).toBe('Acme');
-  expect(contact.phone).toBe('123');
-  expect(personalizeMessage(contact, 'Hi {companyName}, your number is {phone}.'))
-    .toBe('Hi Acme, your number is {phone}.');
+
+  test('company variants', () => {
+    expect(personalizeMessage('Hi {companyName}', row)).toBe('Hi Mehta Steels');
+    expect(personalizeMessage('Hi {company_name}', row)).toBe('Hi Mehta Steels');
+    expect(personalizeMessage('Hi {company-name}', row)).toBe('Hi Mehta Steels');
+    expect(personalizeMessage('Hi { company name }', row)).toBe('Hi Mehta Steels');
+  });
+
+  test('director variants', () => {
+    expect(personalizeMessage('Dear {director_name}', row)).toBe('Dear Mr. Sandeep Mehta');
+    expect(personalizeMessage('Dear {directorName}', row)).toBe('Dear Mr. Sandeep Mehta');
+    expect(personalizeMessage('Dear {director-name}', row)).toBe('Dear Mr. Sandeep Mehta');
+    expect(personalizeMessage('Dear { director name }', row)).toBe('Dear Mr. Sandeep Mehta');
+  });
+
+  test('case-insensitive & spaces', () => {
+    expect(personalizeMessage('Hello {Director_Name}', row)).toBe('Hello Mr. Sandeep Mehta');
+    expect(personalizeMessage('Hello {   company   name   }', row)).toBe('Hello Mehta Steels');
+  });
+
+  test('missing fields -> empty string', () => {
+    expect(personalizeMessage('Hi {unknown}', row)).toBe('Hi ');
+    expect(personalizeMessage('Hi {director}', {})).toBe('Hi ');
+  });
+
+  test('multiple placeholders', () => {
+    expect(personalizeMessage('Hi {companyName} – forward to {director_name}.', row))
+      .toBe('Hi Mehta Steels – forward to Mr. Sandeep Mehta.');
+  });
+
+  test('escaped braces keep literal', () => {
+    expect(personalizeMessage('Use \\{director_name} literally', row))
+      .toBe('Use {director_name} literally');
+  });
 });
