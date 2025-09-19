@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDeviceId: () => ipcRenderer.invoke('device-id'),
     test: () => console.log('✅ electronAPI.test called'),
     selectFile: (type) => ipcRenderer.invoke('select-file', type),
+    selectFiles: (type) => ipcRenderer.invoke('select-files', type),
     cleanExcel: (file, code) => ipcRenderer.invoke('clean-excel', file, code),
     cleanData: (file, white, black, prioritize) =>
         ipcRenderer.invoke('clean-data', file, white, black, prioritize),
@@ -18,7 +19,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
         minDelay,
         maxDelay,
         countryCode,
-        sendLimit
+        sendLimit,
+        resumeProgress,
+        disableGpu
     ) =>
         ipcRenderer.send(
             'start-automation',
@@ -29,7 +32,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
             minDelay,
             maxDelay,
             countryCode,
-            sendLimit
+            sendLimit,
+            resumeProgress,
+            disableGpu
         ),
     onLog: (callback) => ipcRenderer.on('log', (event, log) => callback(log)),
     onProgress: (callback) => ipcRenderer.on('progress', (event, processed, total) => callback(processed, total)),
@@ -46,4 +51,9 @@ contextBridge.exposeInMainWorld('templates', {
   save: (tpl) => ipcRenderer.invoke('templates:save', tpl),
   remove: (idOrName) => ipcRenderer.invoke('templates:delete', idOrName),
   onUpdated: (cb) => ipcRenderer.on('templates:updated', (_e, payload) => cb(payload))
+});
+
+// Progress management
+contextBridge.exposeInMainWorld('progress', {
+  resetForFile: (excelPath) => ipcRenderer.invoke('progress:reset', excelPath)
 });

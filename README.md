@@ -29,6 +29,7 @@ Built by **Flutebyte Technologies**.
 - **Results Tracking**
   - `result_<timestamp>.xlsx` – per-run report (success/failure per contact).
   - `results.json` – persistent cache including `whatsappAvailable` to skip non-WhatsApp numbers later.
+  - Resume next batch: remembers which numbers were successfully sent (per source file) and automatically skips them in future runs. Combine with Send Limit (e.g., 250/day) to continue seamlessly next day.
 
 - **Inline Contact Editing (New)**
   - Edit contacts in a table before sending (add/delete/modify rows).
@@ -91,6 +92,7 @@ npm test
 4. **Write Message**
    Use placeholders like `{companyName}`. Variants with spaces/underscores/hyphens are supported.
    You can also insert `{director_name}` (aliases: `{directorName}`, `{director}`, `{director-name}`, `{director name}`). The placeholder works with spaces inside the braces, and matching is case-insensitive. Add a `director_name` column to your CSV/XLSX to personalize.
+   The app also tracks sent progress per selected Excel/CSV, so when you pick the same file again, it continues with the next set of unsent contacts.
 
 5. **Delays & Limits**
    Set min–max delay (seconds) and a safe send limit for the run.

@@ -43,6 +43,7 @@ const saveUpdateBtn = document.getElementById('saveTemplateUpdate');
 const deleteBtn = document.getElementById('deleteTemplate');
 let templateList = [];
 let excelPath = '', pdfPath = '', mediaPath = '', countryCode = '';
+let excelPaths = [];
 let cleanFilePath = '', cleanedPath = '';
 let cleanerInitialized = false;
 
@@ -286,11 +287,36 @@ if (savedLimit) {
 }
 
 function updateModes() {
-    window.electronAPI.setModes({ preview: previewCheckbox.checked, checkOnly: checkOnlyCheckbox.checked });
+    const throttleToggle = document.getElementById('throttleChecks');
+    const throttleMin = document.getElementById('throttleMinMs');
+    const throttleMax = document.getElementById('throttleMaxMs');
+    const enabled = !!throttleToggle?.checked;
+    const minMs = Math.max(0, parseInt(throttleMin?.value || '250', 10) || 250);
+    const maxMs = Math.max(minMs, parseInt(throttleMax?.value || String(minMs), 10) || minMs);
+    window.electronAPI.setModes({
+        preview: previewCheckbox.checked,
+        checkOnly: checkOnlyCheckbox.checked,
+        throttleChecks: enabled,
+        throttleMinMs: minMs,
+        throttleMaxMs: maxMs,
+    });
 }
 previewCheckbox.addEventListener('change', updateModes);
 checkOnlyCheckbox.addEventListener('change', updateModes);
 updateModes();
+
+// Throttle controls UI behavior
+const throttleToggle = document.getElementById('throttleChecks');
+const throttleControls = document.getElementById('throttleControls');
+function refreshThrottleUI() {
+  if (!throttleToggle || !throttleControls) return;
+  const on = !!throttleToggle.checked;
+  throttleControls.style.display = on ? 'flex' : 'none';
+}
+throttleToggle?.addEventListener('change', () => { refreshThrottleUI(); updateModes(); });
+document.getElementById('throttleMinMs')?.addEventListener('input', updateModes);
+document.getElementById('throttleMaxMs')?.addEventListener('input', updateModes);
+refreshThrottleUI();
 
 function genId(name='tpl') {
   return `${name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}-${Date.now()}`;
@@ -571,6 +597,8 @@ function initDataCleaner() {
         if (!cleanedPath) return;
         excelPath = await window.electronAPI.loadCleanedData(cleanedPath);
         document.getElementById('excelPath').innerText = excelPath;
+        const _resetBtn3 = document.getElementById('resetProgressBtn');
+        if (_resetBtn3) _resetBtn3.disabled = !excelPath;
         logOutput.textContent += '✅ Cleaned file loaded. Ready to start automation.\n';
         checkReady();
         resetProgressUI(0);
@@ -600,6 +628,8 @@ async function selectExcelFile() {
     excelPath = await window.electronAPI.selectFile('excel');
     if (!excelPath) return;
     document.getElementById('excelPath').innerText = excelPath;
+    const _resetBtn1 = document.getElementById('resetProgressBtn');
+    if (_resetBtn1) _resetBtn1.disabled = !excelPath;
     const cleaned = await window.electronAPI.cleanExcel(excelPath, countryCode);
     logOutput.textContent += `Cleaned Contacts: ${cleaned} ready\n`;
     checkReady();
@@ -643,6 +673,93 @@ dropZone.addEventListener('keydown', (e) => {
 
 dropZone.addEventListener('click', selectExcelFile);
 
+// Multi-file add button
+const addExcelsBtn = document.getElementById('addExcels');
+const excelList = document.getElementById('excelList');
+const excelMultiInfo = document.getElementById('excelMultiInfo');
+
+function renderExcelList() {
+    if (!excelList) return;
+    excelList.innerHTML = '';
+    const uniq = Array.from(new Set(excelPaths));
+    excelPaths = uniq;
+    if (excelMultiInfo) excelMultiInfo.textContent = excelPaths.length ? `${excelPaths.length} file(s) selected` : '';
+    uniq.forEach((p) => {
+        const li = document.createElement('li');
+        li.textContent = p;
+        const rm = document.createElement('button');
+        rm.textContent = 'Remove';
+        rm.style.marginLeft = '8px';
+        rm.addEventListener('click', () => {
+            excelPaths = excelPaths.filter(x => x !== p);
+            renderExcelList();
+            checkReady();
+        });
+        li.appendChild(rm);
+        excelList.appendChild(li);
+    });
+    const resetBtn = document.getElementById('resetProgressBtn');
+    if (resetBtn) resetBtn.disabled = !(excelPath || excelPaths.length > 0);
+}
+
+if (addExcelsBtn) {
+    addExcelsBtn.addEventListener('click', async () => {
+        countryCode = document.getElementById('countryCode')
+            .value.trim()
+            .replace(/[^0-9]/g, '');
+        if (!countryCode) {
+            alert('Enter valid country code');
+            return;
+        }
+        const picked = await window.electronAPI.selectFiles('excel');
+        if (Array.isArray(picked) && picked.length) {
+            const newlyAdded = [];
+            for (const p of picked) {
+                if (!excelPaths.includes(p)) {
+                    excelPaths.push(p);
+                    newlyAdded.push(p);
+                }
+            }
+            renderExcelList();
+            checkReady();
+            for (const p of newlyAdded) {
+                try {
+                    const cleaned = await window.electronAPI.cleanExcel(p, countryCode);
+                    logOutput.textContent += `Cleaned Contacts (multi): ${cleaned} ready for ${p}\n`;
+                } catch (e) {
+                    logOutput.textContent += `⚠️ Failed to pre-clean ${p}: ${e?.message || e}\n`;
+                }
+            }
+        }
+    });
+}
+
+// Reset per-file progress button
+const resetProgressBtn = document.getElementById('resetProgressBtn');
+if (resetProgressBtn) {
+    resetProgressBtn.addEventListener('click', async () => {
+        if (!excelPath && (!excelPaths || excelPaths.length === 0)) {
+            alert('Select or add at least one file first.');
+            return;
+        }
+        const proceed = confirm('Reset progress for selected file(s)? This clears previously sent markers for each listed sheet.');
+        if (!proceed) return;
+        try {
+            const targets = (excelPaths && excelPaths.length > 0) ? excelPaths : [excelPath];
+            for (const p of targets) {
+                const res = await window.progress.resetForFile(p);
+                if (res?.ok) {
+                    logOutput.textContent += `🗑️ Progress reset for: ${p}\n`;
+                } else {
+                    logOutput.textContent += `⚠️ Could not reset for ${p}: ${res?.message || 'Unknown error'}\n`;
+                }
+            }
+        } catch (e) {
+            logOutput.textContent += `⚠️ Reset error: ${e?.message || e}\n`;
+        }
+    });
+}
+
 async function handleDroppedFiles(files) {
     let excelHandled = false;
     let pdfHandled = false;
@@ -659,6 +776,8 @@ async function handleDroppedFiles(files) {
             } else {
                 excelPath = file.path;
                 document.getElementById('excelPath').innerText = excelPath;
+                const _resetBtn2 = document.getElementById('resetProgressBtn');
+                if (_resetBtn2) _resetBtn2.disabled = !excelPath;
                 const cleaned = await window.electronAPI.cleanExcel(excelPath, countryCode);
                 logOutput.textContent += `Cleaned Contacts: ${cleaned} ready\n`;
                 resetProgressUI(0);
@@ -683,7 +802,8 @@ async function handleDroppedFiles(files) {
 
 function checkReady() {
     const message = document.getElementById('message').value.trim();
-    startButton.disabled = !(excelPath && (message || pdfPath || mediaPath));
+    const hasExcel = !!excelPath || (excelPaths && excelPaths.length > 0);
+    startButton.disabled = !(hasExcel && (message || pdfPath || mediaPath));
 }
 
 startButton.addEventListener('click', async () => {
@@ -716,15 +836,19 @@ startButton.addEventListener('click', async () => {
         localStorage.removeItem('sendLimit');
     }
     resetProgressUI(0);
+    const resume = document.getElementById('resumeProgress')?.checked === true;
+    const disableGpu = document.getElementById('disableGpu')?.checked === true;
     window.electronAPI.startAutomation(
-        excelPath,
+        (excelPaths && excelPaths.length > 0) ? excelPaths : excelPath,
         pdfPath,
         mediaPath,
         message,
         minDelay,
         maxDelay,
         currentCode,
-        effectiveLimit
+        effectiveLimit,
+        resume,
+        disableGpu
     );
     startButton.disabled = true;
     stopButton.disabled = false;

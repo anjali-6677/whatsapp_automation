@@ -252,6 +252,37 @@ button:before {
   width: auto;
 }
 
+/* Multi Excel list styles */
+.multi-excel { margin-top: 8px; }
+.file-list {
+  list-style: disc;
+  padding-left: 20px;
+  margin-top: 8px;
+  max-height: 220px;            /* scroll when many files */
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  background: var(--panel-muted);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.file-list li {
+  margin: 6px 0;
+  word-break: break-all;        /* long paths wrap inside the box */
+}
+.file-list li button {
+  width: auto;
+  padding: 6px 10px;
+  font-size: 14px;
+  margin-left: 10px;
+}
+
+/* Optional: slimmer scrollbar for the list */
+.file-list::-webkit-scrollbar { width: 8px; }
+.file-list::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.2);
+  border-radius: 4px;
+}
+
 button:disabled {
   background: var(--muted);
   cursor: not-allowed;

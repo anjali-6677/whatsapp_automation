@@ -35,7 +35,9 @@ const availabilityOnly = require('./availabilityOnly');
 const { sanitizeClientId } = require('./helpers/sanitizeId');
 const TemplateManager = require('./TemplateManager');
 const AvailabilityCache = require('./AvailabilityCache');
-const SESSION_ROOT = path.join(app.getPath('userData'), '.wwebjs_auth');
+const SendProgress = require('./SendProgress');
+// Unify profile root with LocalAuth dataPath (no leading dot)
+const SESSION_ROOT = path.join(getUserDataDir(), 'wwebjs_auth');
 
 // Helper utilities (idempotent additions)
 function exists(p){ try{ return p && fs.existsSync(p); } catch { return false; } }
@@ -173,7 +175,7 @@ async function sendWithAck({ client, target, content, options, event, phoneRaw, 
         msg = await _withRetry(() => client.sendMessage(targetJid, content, options), { tries: 10, baseDelayMs: 800 });
     } catch (e) {
         const m = String((e && e.message) || e);
-        if (/getChat|getChats|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
+        if (/Execution context was destroyed|Session closed|Target closed|Protocol error|Cannot find context|getChat|getChats|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
             try { await waitForWWebReady(client, 45000); } catch {}
             try {
                 msg = await _withRetry(() => client.sendMessage(targetJid, content, options), { tries: 10, baseDelayMs: 1000 });
@@ -218,9 +220,10 @@ let profileName = 'default';
 let browserChoice = 'chromium';
 let browserExecPath = null;
 let contactsRows = [];
-let modes = { preview: false, checkOnly: false };
+let modes = { preview: false, checkOnly: false, throttleChecks: false, throttleMinMs: 250, throttleMaxMs: 750 };
 let templateMgr, templates = [];
 let availabilityCache;
+let sendProgress;
 let pauseUntilMs = 0; // pause end timestamp in ms, 0 = no pause
 let splash; // splash window handle
 
@@ -288,6 +291,7 @@ async function selectProfile() {
         });
         if (response < profiles.length) {
             profileName = profiles[response];
+            try { console.log('[profile] selected:', profileName); } catch {}
             return;
         }
     }
@@ -298,6 +302,7 @@ async function selectProfile() {
         type: 'input'
     }, mainWindow);
     profileName = sanitizeClientId(name);
+    try { console.log('[profile] created & selected:', profileName); } catch {}
 }
 
 async function selectBrowser() {
@@ -376,6 +381,7 @@ app.whenReady().then(async () => {
             templateMgr = new TemplateManager(app.getPath('userData'));
             templates = templateMgr.load();
             availabilityCache = new AvailabilityCache(app.getPath('userData'));
+            sendProgress = new SendProgress(app.getPath('userData'));
         } catch {}
     });
 
@@ -419,6 +425,19 @@ ipcMain.handle('select-file', async (event, type) => {
         return null;
     }
     return result.filePaths[0];
+});
+
+// Multi-select variant for Excel/CSV
+ipcMain.handle('select-files', async (event, type) => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+        properties: ['openFile', 'multiSelections'],
+        filters: [{
+            name: 'Files',
+            extensions: type === 'excel' ? ['xlsx', 'csv'] : ['xlsx', 'csv']
+        }]
+    });
+    if (result.canceled) return [];
+    return result.filePaths || [];
 });
 
 ipcMain.handle('clean-excel', async (event, excelPath, countryCode) => {
@@ -570,6 +589,18 @@ ipcMain.handle('templates:delete', async (_e, idOrName) => {
 
 ipcMain.handle('cache:stats', async () => ({ total: Object.keys(availabilityCache?.data || {}).length }));
 
+// Reset per-file send progress (non-breaking)
+ipcMain.handle('progress:reset', async (_e, excelPath) => {
+    try {
+        if (!excelPath || !sendProgress) return { ok: false, message: 'No file selected.' };
+        const id = sendProgress.datasetIdFor(excelPath);
+        const done = sendProgress.clearDataset(id);
+        return { ok: done, message: done ? 'Progress cleared.' : 'No existing progress for this file.' };
+    } catch (e) {
+        return { ok: false, message: e.message };
+    }
+});
+
 ipcMain.on('stop-automation', async () => {
     stopRequested = true;
     if (currentClient) {
@@ -598,14 +629,16 @@ ipcMain.on(
         minDelay,
         maxDelay,
         countryCode,
-        sendLimit
+        sendLimit,
+        resumeProgress,
+        disableGpu
     ) => {
     stopRequested = false;
 
     sendLimit = parseInt(sendLimit, 10);
     if (isNaN(sendLimit) || sendLimit <= 0) sendLimit = null;
 
-    const baseDir = path.dirname(excelPath);
+    const baseDir = Array.isArray(excelPath) ? path.dirname(excelPath[0]) : path.dirname(excelPath);
     currentRunDir = makeRunDir(baseDir);
     event.sender.send('log', `📁 Run folder: ${currentRunDir}`);
     event.sender.send('log', `🚦 Send limit for this run: ${sendLimit ? sendLimit : 'Unlimited'}`);
@@ -615,11 +648,13 @@ ipcMain.on(
         currentClient = null;
     }
 
-    try {
-        const originalCopy = path.join(currentRunDir, `source_${Date.now()}${path.extname(excelPath)}`);
-        fs.copyFileSync(excelPath, originalCopy);
-        event.sender.send('log', `📄 Source copied: ${originalCopy}`);
-    } catch {}
+    if (!Array.isArray(excelPath)) {
+        try {
+            const originalCopy = path.join(currentRunDir, `source_${Date.now()}${path.extname(excelPath)}`);
+            fs.copyFileSync(excelPath, originalCopy);
+            event.sender.send('log', `📄 Source copied: ${originalCopy}`);
+        } catch {}
+    }
 
     // 🔁 per-run fresh state
   let results = [];
@@ -628,26 +663,93 @@ ipcMain.on(
   let processedCount = 0;
   let successCount = 0;
   let limitReached = false;
+  let consecutiveNotRegistered = 0;
 
     // Let the UI reset immediately
     event.sender.send('progress', 0, 0);
 
   const cc = String(countryCode).replace(/[^0-9]/g, '');
-  const backup = backupFileTo(excelPath, currentRunDir);
-  event.sender.send('log', `📂 Backup created: ${backup}`);
-
   const seen = new Set();
   const contacts = [];
-  for (const c of contactsRows) {
-    const ph = getPhoneField(c);
-    const n = ph ? normalizePhoneNumber(ph, cc).replace(/\D/g, '') : '';
-    if (!n || seen.has(n)) continue;
-    seen.add(n);
-    contacts.push(c);
+  if (Array.isArray(excelPath)) {
+      // Multi-file mode: build combined contacts from all selected files
+      const xlsx = require('xlsx');
+      for (const p of excelPath) {
+          try {
+              const wb = xlsx.readFile(p);
+              const sheet = wb.Sheets[wb.SheetNames[0]];
+              const data = xlsx.utils.sheet_to_json(sheet, { defval: '' });
+              const dsId = (resumeProgress && sendProgress && sendProgress.datasetIdFor) ? sendProgress.datasetIdFor(p) : null;
+              const category = path.basename(p, path.extname(p));
+              // Backup in run folder
+              try {
+                  const b = backupFileTo(p, currentRunDir);
+                  event.sender.send('log', `📂 Backup created: ${b}`);
+              } catch {}
+              for (const r of data) {
+                  // Map fields similar to clean/load
+                  r.phone = getMappedValue(r, ['phone', 'phone number', 'mobile', 'mobile number', 'whatsapp']);
+                  r.companyName = getMappedValue(r, ['companyName','company','company name','company_name','company-name']);
+                  r.director_name = getMappedValue(r, ['director_name','directorName','director','director-name','director name']);
+                  r.Notes = getMappedValue(r, ['Notes','notes']);
+                  const ph = getPhoneField(r);
+                  const n = ph ? normalizePhoneNumber(ph, cc).replace(/\D/g, '') : '';
+                  if (!n || seen.has(n)) continue;
+                  // Skip if already sent for this dataset
+                  if (resumeProgress && sendProgress && dsId && sendProgress.hasSent(dsId, n)) {
+                      try { event.sender.send('log', `⏭️ Skipping ${n} (already sent previously in ${category})`); } catch {}
+                      continue;
+                  }
+                  seen.add(n);
+                  const enriched = attachNormalizedMap({
+                      ...r,
+                      phone: n,
+                      companyName: (r.companyName || '').toString().trim(),
+                      Notes: (r.Notes || '').toString().trim(),
+                      director_name: (r.director_name || '').toString().trim(),
+                      category,
+                      __sourcePath: p,
+                      __datasetId: dsId || undefined,
+                  });
+                  contacts.push(enriched);
+              }
+          } catch (e) {
+              try { event.sender.send('log', `⚠️ Failed reading ${p}: ${e.message}`); } catch {}
+          }
+      }
+  } else {
+      // Single-file mode: keep existing flow from contactsRows
+      const backup = backupFileTo(excelPath, currentRunDir);
+      event.sender.send('log', `📂 Backup created: ${backup}`);
+      const datasetId = (resumeProgress && sendProgress && typeof sendProgress.datasetIdFor === 'function') ? sendProgress.datasetIdFor(excelPath) : null;
+      for (const c of contactsRows) {
+        const ph = getPhoneField(c);
+        const n = ph ? normalizePhoneNumber(ph, cc).replace(/[\D]/g, '') : '';
+        if (!n || seen.has(n)) continue;
+        seen.add(n);
+        if (resumeProgress && sendProgress && datasetId && sendProgress.hasSent(datasetId, n)) {
+          try { event.sender.send('log', `⏭️ Skipping ${n} (already sent previously)`); } catch {}
+          continue;
+        }
+        contacts.push(c);
+      }
   }
 
   // Now UI knows the real total, still 0 processed
   event.sender.send('progress', 0, contacts.length);
+  try {
+    if (resumeProgress && sendProgress) {
+      if (Array.isArray(excelPath)) {
+        // Aggregate info: sum all datasets
+        const all = excelPath.map(p => sendProgress.countSent(sendProgress.datasetIdFor(p))).reduce((a,b)=>a+b,0);
+        event.sender.send('log', `ℹ️ Progress: ${all} already sent across selected files; ${contacts.length} pending now.`);
+      } else {
+        const datasetId2 = sendProgress.datasetIdFor(excelPath);
+        const prev = sendProgress.countSent(datasetId2);
+        event.sender.send('log', `ℹ️ Progress: ${prev} already sent for this sheet; ${contacts.length} pending now.`);
+      }
+    }
+  } catch {}
 
     const resultsPath = path.join(currentRunDir, 'results.json');
     let previous = { results: [] };
@@ -693,6 +795,10 @@ ipcMain.on(
       ],
       protocolTimeout: 180000,
   };
+  if (disableGpu) {
+      try { event.sender.send('log', '[wa] GPU disabled for this run'); } catch {}
+      puppeteerConfig.args.push('--disable-gpu', '--disable-software-rasterizer');
+  }
   if (process.env.WHATSAPP_BROWSER_PATH) {
       puppeteerConfig.executablePath = process.env.WHATSAPP_BROWSER_PATH;
   } else if (browserChoice === 'chrome' && browserExecPath) {
@@ -752,6 +858,8 @@ ipcMain.on(
   }
 
   console.log('[wa] browser path:', puppeteerConfig.executablePath || 'puppeteer default');
+  try { event.sender.send('log', `[wa] Profile: ${clientId}`); } catch {}
+  try { event.sender.send('log', `[wa] Browser: ${puppeteerConfig.executablePath || 'puppeteer default'}`); } catch {}
   if (pinnedWebVersion) console.log('[wa] pinned webVersion:', pinnedWebVersion);
   if (webArchiveUrl) console.log('[wa] remote web cache:', webArchiveUrl);
   const client = new Client({
@@ -764,7 +872,16 @@ ipcMain.on(
   client.removeAllListeners();
   client.on('authenticated', () => { try { event.sender.send('log', '[wa] authenticated'); } catch {} });
   client.on('auth_failure', (m) => { try { event.sender.send('log', `[wa] auth_failure: ${m || ''}`); } catch {} });
-  client.on('change_state', (s) => { try { event.sender.send('log', `[wa] state: ${s}`); } catch {} });
+  let __lastState = null;
+  client.on('change_state', (s) => {
+      try {
+          event.sender.send('log', `[wa] state: ${s}`);
+          if (__lastState && __lastState !== 'CONNECTED' && s === 'CONNECTED') {
+              event.sender.send('log', '[wa] reconnected');
+          }
+          __lastState = s;
+      } catch {}
+  });
   client.on('disconnected', (r) => { try { event.sender.send('log', `[wa] disconnected: ${r || ''}`); } catch {} });
   client.once('qr', () => event.sender.send('log', '⚠️ Scan QR Code in browser window'));
 
@@ -828,6 +945,13 @@ ipcMain.on(
               processedCount++;
               event.sender.send('progress', processedCount, contacts.length);
               availabilityCache.set(sanitized, { whatsapp: false, wid: cachedCentral.wid });
+              // Throttle on non-registered if enabled
+              if (modes.throttleChecks) {
+                  consecutiveNotRegistered++;
+                  const d = Math.max(0, Math.min(Number(modes.throttleMaxMs)||0, Number(modes.throttleMinMs)||0) === 0 ? 0 : Math.floor(Math.random() * (Math.max(modes.throttleMaxMs, modes.throttleMinMs) - Math.min(modes.throttleMaxMs, modes.throttleMinMs) + 1)) + Math.min(modes.throttleMaxMs, modes.throttleMinMs));
+                  if (d > 0) { await sleep(d); }
+                  if (consecutiveNotRegistered % 15 === 0) { await sleep(5000 + Math.floor(Math.random()*5000)); }
+              }
               continue;
           }
           const prev = resultsMap[phoneNorm];
@@ -837,6 +961,12 @@ ipcMain.on(
               processedCount++;
               event.sender.send('progress', processedCount, contacts.length);
               availabilityCache.set(sanitized, { whatsapp: false });
+              if (modes.throttleChecks) {
+                  consecutiveNotRegistered++;
+                  const d = Math.max(0, Math.floor(Math.random() * (Math.max(modes.throttleMaxMs, modes.throttleMinMs) - Math.min(modes.throttleMaxMs, modes.throttleMinMs) + 1)) + Math.min(modes.throttleMaxMs, modes.throttleMinMs));
+                  if (d > 0) { await sleep(d); }
+                  if (consecutiveNotRegistered % 15 === 0) { await sleep(5000 + Math.floor(Math.random()*5000)); }
+              }
               continue;
           }
           if (cc === '61' && !/^61?4\d{8}$/.test(sanitized)) {
@@ -846,6 +976,12 @@ ipcMain.on(
               results.push(res);
               processedCount++;
               event.sender.send('progress', processedCount, contacts.length);
+              if (modes.throttleChecks) {
+                  consecutiveNotRegistered++;
+                  const d = Math.max(0, Math.floor(Math.random() * (Math.max(modes.throttleMaxMs, modes.throttleMinMs) - Math.min(modes.throttleMaxMs, modes.throttleMinMs) + 1)) + Math.min(modes.throttleMaxMs, modes.throttleMinMs));
+                  if (d > 0) { await sleep(d); }
+                  if (consecutiveNotRegistered % 15 === 0) { await sleep(5000 + Math.floor(Math.random()*5000)); }
+              }
               continue;
           }
           try {
@@ -856,12 +992,20 @@ ipcMain.on(
                       whatsappAvailable = cached.whatsapp;
                   } else {
                       const jid = sanitized + '@c.us';
-                      ({ whatsappAvailable } = await availabilityOnly(client, jid));
+                      ({ whatsappAvailable } = await retryOnContextLost(client, () => availabilityOnly(client, jid), event, 'availability check'));
                   }
                   availabilityCache.set(sanitized, { whatsapp: whatsappAvailable });
                   const res = { ...contact, personalizedMessage, whatsappAvailable, Status: whatsappAvailable ? 'Registered' : 'Not Registered', sent: false, preview: modes.preview, checkedAt: Date.now(), ack: typeof lastAck === 'number' ? lastAck : null };
                   resultsMap[phoneNorm] = res;
                   results.push(res);
+                  if (modes.throttleChecks && !whatsappAvailable) {
+                      consecutiveNotRegistered++;
+                      const d = Math.max(0, Math.floor(Math.random() * (Math.max(modes.throttleMaxMs, modes.throttleMinMs) - Math.min(modes.throttleMaxMs, modes.throttleMinMs) + 1)) + Math.min(modes.throttleMaxMs, modes.throttleMinMs));
+                      if (d > 0) { await sleep(d); }
+                      if (consecutiveNotRegistered % 15 === 0) { await sleep(5000 + Math.floor(Math.random()*5000)); }
+                  } else if (whatsappAvailable) {
+                      consecutiveNotRegistered = 0;
+                  }
               } else {
                   const cached = availabilityCache.get(sanitized);
                   let isRegistered = false;
@@ -870,7 +1014,7 @@ ipcMain.on(
                       isRegistered = !!cached.whatsapp;
                       if (cached.wid) widObj = { _serialized: cached.wid };
                   } else {
-                      widObj = await withRetry(() => client.getNumberId(sanitized), { tries: 12, baseDelayMs: 800 });
+                      widObj = await retryOnContextLost(client, () => withRetry(() => client.getNumberId(sanitized), { tries: 12, baseDelayMs: 800 }), event, 'getNumberId');
                       isRegistered = Boolean(widObj);
                   }
                   availabilityCache.set(sanitized, { whatsapp: isRegistered, wid: widObj?._serialized });
@@ -880,6 +1024,12 @@ ipcMain.on(
                       const res = { ...contact, personalizedMessage, whatsappAvailable: false, Status: 'Not Registered', sent: false, preview: modes.preview, checkedAt: Date.now(), ack: typeof lastAck === 'number' ? lastAck : null };
                       resultsMap[phoneNorm] = res;
                       results.push(res);
+                      if (modes.throttleChecks) {
+                          consecutiveNotRegistered++;
+                          const d = Math.max(0, Math.floor(Math.random() * (Math.max(modes.throttleMaxMs, modes.throttleMinMs) - Math.min(modes.throttleMaxMs, modes.throttleMinMs) + 1)) + Math.min(modes.throttleMaxMs, modes.throttleMinMs));
+                          if (d > 0) { await sleep(d); }
+                          if (consecutiveNotRegistered % 15 === 0) { await sleep(5000 + Math.floor(Math.random()*5000)); }
+                      }
                   } else {
                       const jid = widObj?._serialized || (sanitized + '@c.us');
                       let selfJid = await getSelfJidSafe(client, 10000);
@@ -926,6 +1076,7 @@ ipcMain.on(
                       const res = { ...contact, personalizedMessage, whatsappAvailable: true, Status: sent ? 'Success' : 'No Server ACK', sent, preview: modes.preview, checkedAt: Date.now(), ack: typeof lastAck === 'number' ? lastAck : null };
                       resultsMap[phoneNorm] = res;
                       results.push(res);
+                      consecutiveNotRegistered = 0;
                   }
               }
           } catch (err) {
@@ -938,6 +1089,16 @@ ipcMain.on(
           event.sender.send('progress', processedCount, contacts.length);
           if (!modes.checkOnly && sent) {
               successCount++;
+              // Persist success for resume-next-batch feature (exclude preview mode)
+              try {
+                  if (resumeProgress && sendProgress && !modes.preview) {
+                      const sanitizedDigits = String(sanitized || '').replace(/\D/g, '');
+                      if (sanitizedDigits) {
+                          const dsId = contact.__datasetId || sendProgress.datasetIdFor(excelPath);
+                          sendProgress.markSent(dsId, sanitizedDigits, { path: contact.__sourcePath || excelPath });
+                      }
+                  }
+              } catch {}
               if (sendLimit && successCount >= sendLimit) {
                   event.sender.send('log', `🚦 Send limit reached (${successCount}/${sendLimit}). Stopping this run.`);
                   limitReached = true;
@@ -1080,7 +1241,7 @@ async function withRetry(fn, { tries = 3, baseDelayMs = 600 } = {}) {
         } catch (err) {
             lastErr = err;
             const m = String((err && err.message) || err);
-            if (/Execution context was destroyed|WidFactory|navigation|getChat|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
+            if (/Execution context was destroyed|Session closed|Target closed|Protocol error|Cannot find context|WidFactory|navigation|getChat|WWebJS|window\.Store|Evaluation failed|Cannot read properties of undefined/i.test(m)) {
                 await sleep(baseDelayMs * (i + 1));
                 continue;
             }
@@ -1088,4 +1249,28 @@ async function withRetry(fn, { tries = 3, baseDelayMs = 600 } = {}) {
         }
     }
     throw lastErr;
+}
+
+function isContextLostError(e) {
+    const m = String((e && e.message) || e || '').toLowerCase();
+    return (
+        m.includes('execution context was destroyed') ||
+        m.includes('session closed') ||
+        m.includes('target closed') ||
+        m.includes('protocol error') ||
+        m.includes('cannot find context')
+    );
+}
+
+async function retryOnContextLost(client, fn, event, label = 'operation') {
+    try {
+        return await fn();
+    } catch (e) {
+        if (isContextLostError(e)) {
+            try { event?.sender?.send?.('log', `[wa] ${label} interrupted (${(e && e.message) || e}); re-waiting and retrying…`); } catch {}
+            try { await waitForWWebReady(client, 60000); } catch {}
+            return await fn();
+        }
+        throw e;
+    }
 }

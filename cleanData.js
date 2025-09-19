@@ -91,20 +91,23 @@ function cleanData(filePath, whitelist = [], blacklist = [], prioritizeWhitelist
   const includedRows = [];
   const excludedRows = [];
 
+  const DEBUG_CLEANER = String(process.env.DEBUG_CLEANER || '').trim() === '1';
   for (const row of rows) {
     const keep = shouldIncludeRow(row, whitelist, blacklist, prioritizeWhitelist);
     const text = Object.values(row)
       .filter((v) => typeof v === 'string')
       .join(' ')
       .toLowerCase();
-    console.log('=== DEBUG ROW ===');
-    console.log('Columns in row:', Object.keys(row));
-    console.log('Concatenated Text:', text);
-    console.log('Blacklist Keywords:', blacklist);
-    console.log('Whitelist Keywords:', whitelist);
-    console.log('Prioritize Whitelist:', prioritizeWhitelist);
-    console.log('shouldInclude:', keep);
-    console.log('=================');
+    if (DEBUG_CLEANER) {
+      console.log('=== DEBUG ROW ===');
+      console.log('Columns in row:', Object.keys(row));
+      console.log('Concatenated Text:', text);
+      console.log('Blacklist Keywords:', blacklist);
+      console.log('Whitelist Keywords:', whitelist);
+      console.log('Prioritize Whitelist:', prioritizeWhitelist);
+      console.log('shouldInclude:', keep);
+      console.log('=================');
+    }
     if (keep) {
       includedRows.push(row);
     } else {

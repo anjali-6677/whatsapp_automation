@@ -69,6 +69,11 @@
         Drag & Drop or Click to Select Excel/CSV, PDF, or Media
       </div>
       <div class="path" id="excelPath"></div>
+      <div class="multi-excel">
+        <button id="addExcels" type="button">Add Excel File(s)</button>
+        <div id="excelMultiInfo" class="path"></div>
+        <ul id="excelList" class="file-list"></ul>
+      </div>
 
         <div class="file-row">
           <div class="file-item">
@@ -99,14 +104,29 @@
         </div>
 
       <label>💬 Message to Send (Optional)</label>
-      <textarea id="message" rows="6" placeholder="Type your message. Use placeholders like {companyName} or {director_name}.
+      <textarea id="message" rows="6" placeholder="Type your message. Use placeholders like {companyName}, {director_name}, or {name}.
 Required sheet column: Phone (aliases: Phone, Phone Number, Mobile, Mobile Number, WhatsApp).
-Optional columns: companyName/company; director_name/director; Notes (not a placeholder)."></textarea>
+Optional columns: companyName/company; director_name/director; name/full name; Notes (not a placeholder)."></textarea>
 
       <label>⏱ Delay Range (Seconds)</label>
       <div class="delay-section">
         <input type="number" id="minDelay" value="5" placeholder="Min"> to
         <input type="number" id="maxDelay" value="10" placeholder="Max">
+      </div>
+
+      <!-- Throttle availability checks (optional, opt-in) -->
+      <div class="delay-section" id="throttleChecksRow">
+        <label class="icon-label">
+          <input type="checkbox" id="throttleChecks"> Throttle availability checks
+        </label>
+        <div id="throttleControls" style="display:none; gap:6px; align-items:center;">
+          <span>Min</span>
+          <input type="number" id="throttleMinMs" value="250" min="0" step="50" style="width:110px" aria-label="Min throttle ms">
+          <span>ms</span>
+          <span>Max</span>
+          <input type="number" id="throttleMaxMs" value="750" min="0" step="50" style="width:110px" aria-label="Max throttle ms">
+          <span>ms</span>
+        </div>
       </div>
 
       <!-- Pause Controls (non-breaking addition) -->
@@ -153,6 +173,17 @@ Optional columns: companyName/company; director_name/director; Notes (not a plac
 
       <label>🚦 Send Limit (successful sends)</label>
       <input type="number" id="sendLimit" value="100" min="1" placeholder="e.g., 100">
+      <label class="icon-label" style="margin-top:8px; display:block;">
+        <input type="checkbox" id="disableGpu">
+        Disable GPU for WhatsApp browser (safer on some Windows)
+      </label>
+      <label class="icon-label" style="margin-top:8px; display:block;">
+        <input type="checkbox" id="resumeProgress" checked>
+        Continue from previous progress (skip already-sent)
+      </label>
+      <div class="button-section" style="margin-top:6px;">
+        <button id="resetProgressBtn" type="button" disabled>Reset progress for this file</button>
+      </div>
 
       <div class="mode-options">
         <label class="icon-label"><input type="checkbox" id="previewMode"> Preview Mode</label>

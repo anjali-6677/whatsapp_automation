@@ -29,7 +29,11 @@ function resolveToken(token, row) {
 
     director_name: ["director_name","directorName","director","director-name","director name"],
     directorname:  ["directorName","director_name","director","director-name","director name"],
-    director:      ["director","director_name","directorName","director-name","director name"]
+    director:      ["director","director_name","directorName","director-name","director name"],
+
+    // Optional extras
+    category:      ["category","Category"],
+    name:          ["name","Name","full_name","full name","Full Name"]
   };
   const candidates = maps[t];
   if (!candidates) return "";
