@@ -9,6 +9,7 @@ class AvailabilityCache {
     this._load();
   }
   _load() {
+    
     try {
       if (!fs.existsSync(this.file)) return;
       const raw = fs.readFileSync(this.file, 'utf8');
